@@ -1,5 +1,7 @@
 # FlowChat
 
+[![CI](https://github.com/jihu1130/flowchat/actions/workflows/ci.yml/badge.svg)](https://github.com/jihu1130/flowchat/actions/workflows/ci.yml)
+
 Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리케이션입니다.
 
 ## 주요 기능
@@ -73,6 +75,16 @@ spring:
 ### 개발용 옵션
 - `application-secret.yaml`에 `app.security.skip-login: true` → 로그인 화면 없이 접속 (로컬 전용)
 - `http://localhost:8888/?mock` → 서버 API 없이 가짜 데이터로 채팅 화면만 확인
+
+## 테스트
+
+```bash
+./gradlew test        # Windows: gradlew.bat test
+```
+
+- 서비스 테스트(회원/채팅방/메시지)와 MockMvc 기반 API·보안 테스트
+- H2 메모리 DB를 사용하므로 MySQL 없이 실행 가능
+- `main` 브랜치에 푸시하거나 PR을 올리면 GitHub Actions에서 자동 실행
 
 ## API
 
