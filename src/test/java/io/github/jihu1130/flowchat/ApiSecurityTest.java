@@ -1,0 +1,185 @@
+package io.github.jihu1130.flowchat;
+
+import io.github.jihu1130.flowchat.domain.member.dto.SignupRequest;
+import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
+import io.github.jihu1130.flowchat.domain.member.service.MemberService;
+import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
+import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** HTTP 요청 단위로 보안 설정 + 컨트롤러 + 예외 처리를 함께 검증 */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class ApiSecurityTest {
+
+    @Autowired MockMvc mvc;
+    @Autowired MemberService memberService;
+    @Autowired MemberRepository memberRepository;
+    @Autowired ChatRoomService chatRoomService;
+
+    @BeforeEach
+    void setUp() {
+        memberService.signup(new SignupRequest("owner", "방장", "password123"));
+        memberService.signup(new SignupRequest("guest", "손님", "password123"));
+    }
+
+    // ---------- 로그인 / 회원가입 ----------
+
+    @Test
+    @DisplayName("로그인하지 않으면 채팅 화면과 API 모두 로그인 화면으로 보낸다")
+    void notLoggedIn_redirectsToLogin() throws Exception {
+        mvc.perform(get("/")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
+        mvc.perform(get("/api/rooms")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
+    }
+
+    @Test
+    @DisplayName("로그인/가입 화면과 정적 리소스는 로그인 없이 열린다")
+    void publicPages() throws Exception {
+        mvc.perform(get("/login")).andExpect(status().isOk());
+        mvc.perform(get("/signup")).andExpect(status().isOk());
+        mvc.perform(get("/css/auth.css")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("가입한 계정으로 로그인하면 채팅 화면(/)으로 이동한다")
+    void login_success() throws Exception {
+        mvc.perform(formLogin("/login").user("owner").password("password123"))
+                .andExpect(authenticated().withUsername("owner"))
+                .andExpect(redirectedUrl("/"));
+    }
+
+    @Test
+    @DisplayName("비밀번호가 틀리면 로그인 화면으로 돌아가 오류를 표시한다")
+    void login_wrongPassword() throws Exception {
+        mvc.perform(formLogin("/login").user("owner").password("wrong-password"))
+                .andExpect(unauthenticated())
+                .andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
+    @DisplayName("회원가입 폼 제출 → 가입 완료 후 로그인 화면으로 이동")
+    void signup_form() throws Exception {
+        mvc.perform(post("/signup").with(csrf())
+                        .param("username", "newbie")
+                        .param("nickname", "새내기")
+                        .param("password", "password123"))
+                .andExpect(redirectedUrl("/login?signup"));
+
+        assertThat(memberRepository.existsByUsername("newbie")).isTrue();
+    }
+
+    @Test
+    @DisplayName("회원가입 입력이 잘못되면 가입 화면에 오류 메시지를 보여주고 저장하지 않는다")
+    void signup_invalid() throws Exception {
+        mvc.perform(post("/signup").with(csrf())
+                        .param("username", "newbie")
+                        .param("nickname", "새내기")
+                        .param("password", "short"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("signup"))
+                .andExpect(model().attribute("error", "비밀번호는 8자 이상이어야 합니다"));
+
+        assertThat(memberRepository.existsByUsername("newbie")).isFalse();
+    }
+
+    @Test
+    @DisplayName("중복 아이디로 가입하면 가입 화면에 오류 메시지")
+    void signup_duplicate() throws Exception {
+        mvc.perform(post("/signup").with(csrf())
+                        .param("username", "owner")
+                        .param("nickname", "가짜방장")
+                        .param("password", "password123"))
+                .andExpect(view().name("signup"))
+                .andExpect(model().attribute("error", "이미 사용 중인 아이디입니다"));
+    }
+
+    @Test
+    @DisplayName("CSRF 토큰 없는 회원가입 폼 제출은 거부된다")
+    void signup_withoutCsrf() throws Exception {
+        mvc.perform(post("/signup")
+                        .param("username", "newbie")
+                        .param("nickname", "새내기")
+                        .param("password", "password123"))
+                .andExpect(status().isForbidden());
+    }
+
+    // ---------- REST API ----------
+
+    @Test
+    @DisplayName("GET /api/me 는 로그인한 사용자 정보를 돌려준다")
+    void me() throws Exception {
+        mvc.perform(get("/api/me").with(user("owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("owner"))
+                .andExpect(jsonPath("$.nickname").value("방장"));
+    }
+
+    @Test
+    @DisplayName("POST /api/rooms 는 201과 함께 만든 방을 돌려준다")
+    void createRoom() throws Exception {
+        Long ownerId = memberService.getMe("owner").id();
+
+        mvc.perform(post("/api/rooms").with(user("owner"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"스터디\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("스터디"))
+                .andExpect(jsonPath("$.ownerId").value(ownerId));
+    }
+
+    @Test
+    @DisplayName("방 이름이 비었거나 30자를 넘으면 400 + 오류 메시지")
+    void createRoom_invalid() throws Exception {
+        mvc.perform(post("/api/rooms").with(user("owner"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"  \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("방 이름을 입력하세요"));
+
+        mvc.perform(post("/api/rooms").with(user("owner"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + "가".repeat(31) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("30자")));
+    }
+
+    @Test
+    @DisplayName("남의 방을 삭제하면 403, 내 방은 204")
+    void deleteRoom() throws Exception {
+        Long roomId = chatRoomService.create(new RoomCreateRequest("방장의방"), "owner").id();
+
+        mvc.perform(delete("/api/rooms/" + roomId).with(user("guest")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("방을 만든 사람만 삭제할 수 있습니다"));
+
+        mvc.perform(delete("/api/rooms/" + roomId).with(user("owner")))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("없는 방의 메시지를 조회하면 404 + 오류 메시지")
+    void messages_unknownRoom() throws Exception {
+        mvc.perform(get("/api/rooms/9999/messages").with(user("owner")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message", containsString("채팅방을 찾을 수 없습니다")));
+    }
+}
