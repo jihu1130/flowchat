@@ -1,6 +1,7 @@
 package io.github.jihu1130.flowchat.domain.message.repository;
 
 import io.github.jihu1130.flowchat.domain.message.entity.ChatMessage;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -21,6 +22,27 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             order by m.sentAt asc, m.id asc
             """)
     List<ChatMessage> findAllByRoomIdWithSender(@Param("roomId") Long roomId);
+
+    /**
+     * 방의 최신 메시지 N개 (최신순). 개수는 Pageable로 지정.
+     * id는 저장 순서대로 증가하므로 id 순서 = 보낸 순서
+     */
+    @Query("""
+            select m from ChatMessage m
+            join fetch m.sender
+            where m.room.id = :roomId
+            order by m.id desc
+            """)
+    List<ChatMessage> findLatest(@Param("roomId") Long roomId, Pageable pageable);
+
+    /** beforeId보다 오래된 메시지 N개 (최신순) — 위로 스크롤할 때 이전 메시지 불러오기 */
+    @Query("""
+            select m from ChatMessage m
+            join fetch m.sender
+            where m.room.id = :roomId and m.id < :beforeId
+            order by m.id desc
+            """)
+    List<ChatMessage> findBefore(@Param("roomId") Long roomId, @Param("beforeId") Long beforeId, Pageable pageable);
 
     /** 방 삭제 전에 그 방의 메시지를 한 번의 delete 쿼리로 모두 삭제 */
     @Modifying(clearAutomatically = true)

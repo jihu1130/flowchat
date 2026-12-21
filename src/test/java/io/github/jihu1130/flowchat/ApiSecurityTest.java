@@ -3,6 +3,8 @@ package io.github.jihu1130.flowchat;
 import io.github.jihu1130.flowchat.domain.member.dto.SignupRequest;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.member.service.MemberService;
+import io.github.jihu1130.flowchat.domain.message.dto.ChatSendRequest;
+import io.github.jihu1130.flowchat.domain.message.service.ChatMessageService;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
 import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +37,7 @@ class ApiSecurityTest {
     @Autowired MemberService memberService;
     @Autowired MemberRepository memberRepository;
     @Autowired ChatRoomService chatRoomService;
+    @Autowired ChatMessageService chatMessageService;
 
     @BeforeEach
     void setUp() {
@@ -173,6 +176,31 @@ class ApiSecurityTest {
 
         mvc.perform(delete("/api/rooms/" + roomId).with(user("owner")))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("메시지 조회 API: before/size 파라미터로 페이징, 잘못된 size는 400")
+    void messages_paging() throws Exception {
+        Long roomId = chatRoomService.create(new RoomCreateRequest("대화방"), "owner").id();
+        for (int i = 1; i <= 5; i++) {
+            chatMessageService.send("owner", new ChatSendRequest(roomId, "m" + i));
+        }
+
+        String json = mvc.perform(get("/api/rooms/" + roomId + "/messages?size=2").with(user("owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].content").value("m4"))
+                .andExpect(jsonPath("$[1].content").value("m5"))
+                .andReturn().getResponse().getContentAsString();
+        long oldestId = Long.parseLong(json.replaceAll("(?s)^\\[\\{\"id\":(\\d+).*", "$1"));
+
+        mvc.perform(get("/api/rooms/" + roomId + "/messages?size=2&before=" + oldestId).with(user("owner")))
+                .andExpect(jsonPath("$[0].content").value("m2"))
+                .andExpect(jsonPath("$[1].content").value("m3"));
+
+        mvc.perform(get("/api/rooms/" + roomId + "/messages?size=500").with(user("owner")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("size")));
     }
 
     @Test

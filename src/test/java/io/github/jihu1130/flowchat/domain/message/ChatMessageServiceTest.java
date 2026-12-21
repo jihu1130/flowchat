@@ -64,6 +64,35 @@ class ChatMessageServiceTest {
     }
 
     @Test
+    @DisplayName("페이징: 처음엔 최신 N개, before로 그 이전 N개를 오래된 순으로 가져온다")
+    void findByRoom_paging() {
+        for (int i = 1; i <= 7; i++) {
+            chatMessageService.send("alice", new ChatSendRequest(roomId, "m" + i));
+        }
+
+        List<MessageResponse> latest = chatMessageService.findByRoom(roomId, null, 3);
+        assertThat(latest).extracting(MessageResponse::content).containsExactly("m5", "m6", "m7");
+
+        List<MessageResponse> older = chatMessageService.findByRoom(roomId, latest.get(0).id(), 3);
+        assertThat(older).extracting(MessageResponse::content).containsExactly("m2", "m3", "m4");
+
+        // 마지막 페이지: 남은 1개만 → size보다 적으면 더 이전 메시지가 없다는 뜻
+        List<MessageResponse> last = chatMessageService.findByRoom(roomId, older.get(0).id(), 3);
+        assertThat(last).extracting(MessageResponse::content).containsExactly("m1");
+
+        assertThat(chatMessageService.findByRoom(roomId, last.get(0).id(), 3)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("페이징: size는 1~100만 허용")
+    void findByRoom_invalidSize() {
+        assertThatThrownBy(() -> chatMessageService.findByRoom(roomId, null, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> chatMessageService.findByRoom(roomId, null, 101))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("빈 메시지는 보낼 수 없다")
     void send_blank() {
         assertThatThrownBy(() -> chatMessageService.send("alice", new ChatSendRequest(roomId, "   ")))

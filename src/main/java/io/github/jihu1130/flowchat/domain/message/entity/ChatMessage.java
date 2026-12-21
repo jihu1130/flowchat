@@ -12,7 +12,8 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "chat_message",
-        indexes = @Index(name = "idx_message_room_sent_at", columnList = "room_id, sent_at"))
+        // 방별로 id 순 조회/페이징을 빠르게 (findLatest, findBefore)
+        indexes = @Index(name = "idx_message_room_id", columnList = "room_id, id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatMessage {

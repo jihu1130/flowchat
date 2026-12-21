@@ -21,7 +21,12 @@
     socket: null,
     lastDate: null,
     lastSender: null,
+    messages: [],        // 현재 방에서 화면에 있는 메시지 (오래된 순)
+    hasMore: false,      // 더 이전 메시지가 남아 있는지
+    loadingOlder: false, // 이전 메시지 불러오는 중
   };
+
+  const PAGE_SIZE = 50;
 
   // ---------- 유틸 ----------
   const COLORS = ['#3b5bdb', '#0ca678', '#f08c00', '#e64980', '#7048e8', '#1098ad'];
@@ -148,6 +153,8 @@
     state.unsubscribe?.();
     state.unsubscribe = null;
     state.currentRoom = null;
+    state.messages = [];
+    state.hasMore = false;
     els.roomTitle.textContent = '채팅방을 선택하세요';
     els.msgForm.hidden = true;
     els.messages.innerHTML = '<div class="empty">왼쪽에서 채팅방을 고르거나 새로 만들어 보세요.</div>';
@@ -224,11 +231,80 @@
 
   const scrollToBottom = () => { els.messages.scrollTop = els.messages.scrollHeight; };
 
+  /** 메시지 목록 맨 위 안내 문구 (이전 메시지 있음 / 불러오는 중 / 대화의 시작) */
+  function historyStatusText() {
+    if (state.loadingOlder) return '이전 메시지 불러오는 중…';
+    return state.hasMore ? '위로 스크롤하면 이전 메시지를 볼 수 있어요' : '대화의 시작이에요';
+  }
+
+  /** state.messages 전체를 다시 그림 (이전 메시지를 앞에 붙일 때 날짜 구분선/이름 묶음을 맞추기 위해) */
+  function renderMessages() {
+    els.messages.innerHTML = '';
+    state.lastDate = null;
+    state.lastSender = null;
+    if (state.messages.length === 0) {
+      els.messages.innerHTML = '<div class="empty">첫 메시지를 보내 보세요 ✨</div>';
+      return;
+    }
+    const status = document.createElement('div');
+    status.className = 'history-status';
+    status.textContent = historyStatusText();
+    els.messages.append(status);
+    state.messages.forEach(appendMessage);
+  }
+
+  function updateHistoryStatus() {
+    const el = els.messages.querySelector('.history-status');
+    if (el) el.textContent = historyStatusText();
+  }
+
+  /** 위로 스크롤했을 때: 화면의 가장 오래된 메시지보다 이전 메시지를 한 페이지 더 불러오기 */
+  async function loadOlder() {
+    const room = state.currentRoom;
+    if (!room || !state.hasMore || state.loadingOlder || state.messages.length === 0) return;
+
+    state.loadingOlder = true;
+    updateHistoryStatus();
+    try {
+      const older = await api.getMessages(room.id, { before: state.messages[0].id, size: PAGE_SIZE });
+      if (state.currentRoom !== room) return; // 그새 다른 방으로 이동
+
+      state.hasMore = older.length === PAGE_SIZE;
+      state.loadingOlder = false;
+
+      // 앞에 붙여도 보던 위치가 튀지 않도록, 늘어난 높이만큼 스크롤 위치를 보정
+      const prevHeight = els.messages.scrollHeight;
+      const prevTop = els.messages.scrollTop;
+      state.messages = [...older, ...state.messages];
+      renderMessages();
+      els.messages.scrollTop = els.messages.scrollHeight - prevHeight + prevTop;
+    } catch (err) {
+      console.error(err);
+      showToast('이전 메시지를 불러오지 못했어요');
+    } finally {
+      if (state.currentRoom === room) {
+        state.loadingOlder = false;
+        updateHistoryStatus();
+      }
+    }
+    fillViewportIfNeeded();
+  }
+
+  /** 메시지가 적어 스크롤이 생기지 않으면 스크롤 이벤트가 안 오므로 바로 더 불러오기 */
+  function fillViewportIfNeeded() {
+    if (state.hasMore && els.messages.scrollHeight <= els.messages.clientHeight) loadOlder();
+  }
+
+  els.messages.addEventListener('scroll', () => {
+    if (els.messages.scrollTop < 80) loadOlder();
+  });
+
   async function openRoom(room) {
     state.unsubscribe?.();
     state.currentRoom = room;
-    state.lastDate = null;
-    state.lastSender = null;
+    state.messages = [];
+    state.hasMore = false;
+    state.loadingOlder = false;
     els.roomTitle.textContent = room.name;
     els.msgForm.hidden = false;
     els.app.classList.add('in-room');
@@ -236,11 +312,13 @@
 
     els.messages.innerHTML = '<div class="empty">불러오는 중…</div>';
     try {
-      const list = await api.getMessages(room.id);
+      const list = await api.getMessages(room.id, { size: PAGE_SIZE });
       if (state.currentRoom !== room) return; // 그새 다른 방으로 이동
-      els.messages.innerHTML = list.length ? '' : '<div class="empty">첫 메시지를 보내 보세요 ✨</div>';
-      list.forEach(appendMessage);
+      state.messages = list;
+      state.hasMore = list.length === PAGE_SIZE;
+      renderMessages();
       scrollToBottom();
+      fillViewportIfNeeded();
     } catch (err) {
       console.error(err);
       els.messages.innerHTML = '<div class="empty">메시지를 불러오지 못했어요</div>';
@@ -248,8 +326,11 @@
 
     if (state.socket) {
       state.unsubscribe = state.socket.subscribe(room.id, (m) => {
+        if (state.messages.some((x) => x.id === m.id)) return; // 이미 있는 메시지
         const nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
-        appendMessage(m);
+        state.messages.push(m);
+        if (state.messages.length === 1) renderMessages(); // 첫 메시지: 빈 안내 문구 대신 목록 그리기
+        else appendMessage(m);
         if (nearBottom || isMine(m)) scrollToBottom();
       });
     }

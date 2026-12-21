@@ -33,7 +33,14 @@
     getRooms: () => request('GET', '/api/rooms'),
     createRoom: (name) => request('POST', '/api/rooms', { name }),
     deleteRoom: (roomId) => request('DELETE', `/api/rooms/${roomId}`),
-    getMessages: (roomId) => request('GET', `/api/rooms/${roomId}/messages`),
+    /** 메시지 한 페이지 (오래된 순). before: 이 id보다 이전, size: 개수 */
+    getMessages(roomId, { before, size } = {}) {
+      const q = new URLSearchParams();
+      if (before != null) q.set('before', before);
+      if (size != null) q.set('size', size);
+      const qs = q.toString();
+      return request('GET', `/api/rooms/${roomId}/messages${qs ? `?${qs}` : ''}`);
+    },
 
     /** STOMP 연결. handlers: { onConnect, onDisconnect } */
     connect(handlers) {
@@ -70,7 +77,7 @@
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
   };
-  let seq = 100;
+  let seq = 5000; // 새 메시지/방 id (샘플 데이터 id보다 커야 최신으로 정렬됨)
   const MOCK_ME = -1; // mock에서 '나'로 취급하는 회원 id (내가 만든 방만 삭제 가능)
   const db = {
     rooms: [
@@ -83,6 +90,20 @@
       { id: 3, roomId: 2, sender: '민수', content: 'WebSocket 설정 어떻게 하셨어요?', sentAt: now() },
     ],
   };
+  // 페이징 확인용: '자유채팅'에 이전 대화 120개 (id 1000~1119, 1분 간격)
+  const historyStart = new Date('2026-12-19T10:00:00');
+  for (let i = 0; i < 120; i++) {
+    const t = new Date(historyStart.getTime() + i * 60000);
+    db.messages.push({
+      id: 1000 + i, roomId: 1, senderId: i % 3 === 0 ? 7 : 8, sender: i % 3 === 0 ? '민수' : '서연',
+      content: `지난 대화 #${i + 1}`,
+      sentAt: new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 19),
+    });
+  }
+  // 기존 샘플 메시지가 가장 최근이 되도록 id를 뒤로 미룸
+  db.messages.filter((m) => m.id < 1000).forEach((m) => { m.id += 2000; });
+  db.messages.sort((a, b) => a.id - b.id);
+
   const listeners = {};
   const roomListListeners = new Set();
   const delay = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 150));
@@ -106,7 +127,10 @@
       setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_DELETED', roomId, room: null })), 100);
       return delay(null);
     },
-    getMessages: (roomId) => delay(db.messages.filter((m) => m.roomId === roomId)),
+    getMessages(roomId, { before, size = 50 } = {}) {
+      const all = db.messages.filter((m) => m.roomId === roomId && (before == null || m.id < before));
+      return delay(all.slice(-size)); // 서버와 같이: 조건에 맞는 것 중 최신 size개, 오래된 순
+    },
     connect(handlers) {
       setTimeout(handlers.onConnect, 300);
       return {
