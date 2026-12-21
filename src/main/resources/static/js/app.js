@@ -118,6 +118,25 @@
     }
   }
 
+  /** 목록 맨 위(최신)에 방 추가. 이미 있으면 무시 */
+  function addRoom(room) {
+    if (state.rooms.some((r) => r.id === room.id)) return;
+    state.rooms.unshift(room);
+    renderRooms();
+  }
+
+  /** /topic/rooms 알림 처리: 다른 사람이 만들거나 지운 방을 실시간 반영 */
+  function onRoomListEvent(e) {
+    if (e.type === 'ROOM_CREATED') {
+      addRoom(e.room);
+    } else if (e.type === 'ROOM_DELETED') {
+      const room = state.rooms.find((r) => r.id === e.roomId);
+      const wasHere = state.currentRoom?.id === e.roomId;
+      removeRoom(e.roomId);
+      if (wasHere && room && !isMyRoom(room)) showToast('방장이 채팅방을 삭제했어요');
+    }
+  }
+
   /** 목록에서 방 제거. 보고 있던 방이면 화면도 닫기 */
   function removeRoom(roomId) {
     state.rooms = state.rooms.filter((r) => r.id !== roomId);
@@ -152,8 +171,8 @@
     try {
       const room = await api.createRoom(name);
       els.roomInput.value = '';
-      state.rooms.unshift(room); // 목록은 최신순
-      openRoom(room);
+      addRoom(room); // ROOM_CREATED 알림이 먼저 와도 중복 추가되지 않음
+      openRoom(state.rooms.find((r) => r.id === room.id));
     } catch (err) {
       console.error(err);
       showToast('채팅방을 만들지 못했어요');
@@ -229,13 +248,6 @@
 
     if (state.socket) {
       state.unsubscribe = state.socket.subscribe(room.id, (m) => {
-        // 방장이 방을 삭제함 → 방 닫기
-        if (m.type === 'ROOM_DELETED') {
-          const wasHere = state.currentRoom?.id === m.roomId;
-          removeRoom(m.roomId);
-          if (wasHere && !isMyRoom(room)) showToast('방장이 채팅방을 삭제했어요');
-          return;
-        }
         const nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
         appendMessage(m);
         if (nearBottom || isMine(m)) scrollToBottom();
@@ -268,12 +280,19 @@
   });
 
   // ---------- 시작 ----------
+  let connectedOnce = false;
+
   function connectSocket() {
     setStatus('wait');
     try {
       state.socket = api.connect({
         onConnect: () => {
           setStatus('on');
+          // 연결될 때마다(재연결 포함) 구독을 새로 걸어야 함
+          state.unsubscribeRoomList?.();
+          state.unsubscribeRoomList = state.socket.subscribeRoomList(onRoomListEvent);
+          if (connectedOnce) loadRooms(); // 끊긴 동안 놓친 방 변경 반영
+          connectedOnce = true;
           if (state.currentRoom) openRoom(state.currentRoom); // 재연결 시 재구독
         },
         onDisconnect: () => setStatus('off'),

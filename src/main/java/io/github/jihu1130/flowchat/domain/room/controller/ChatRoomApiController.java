@@ -1,7 +1,7 @@
 package io.github.jihu1130.flowchat.domain.room.controller;
 
 import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
-import io.github.jihu1130.flowchat.domain.room.dto.RoomDeletedEvent;
+import io.github.jihu1130.flowchat.domain.room.dto.RoomEvent;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomResponse;
 import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService;
 import jakarta.validation.Valid;
@@ -20,6 +20,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ChatRoomApiController {
 
+    /** 방 목록 변경(생성/삭제) 알림 경로 */
+    private static final String ROOM_LIST_TOPIC = "/topic/rooms";
+
     private final ChatRoomService chatRoomService;
     private final SimpMessagingTemplate messagingTemplate;
 
@@ -32,15 +35,18 @@ public class ChatRoomApiController {
     @ResponseStatus(HttpStatus.CREATED)
     public RoomResponse create(@Valid @RequestBody RoomCreateRequest request,
                                @AuthenticationPrincipal UserDetails user) {
-        return chatRoomService.create(request, requireLogin(user));
+        RoomResponse room = chatRoomService.create(request, requireLogin(user));
+        // 접속 중인 모든 사용자의 방 목록에 바로 추가되도록 알림
+        messagingTemplate.convertAndSend(ROOM_LIST_TOPIC, RoomEvent.created(room));
+        return room;
     }
 
-    /** 방 삭제 (만든 사람만). 성공 시 204, 방에 있던 사람들에게 삭제 알림 전송 */
+    /** 방 삭제 (만든 사람만). 성공 시 204, 모든 사용자에게 삭제 알림 → 목록에서 제거, 보고 있던 사람은 방 닫힘 */
     @DeleteMapping("/{roomId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long roomId, @AuthenticationPrincipal UserDetails user) {
         chatRoomService.delete(roomId, requireLogin(user));
-        messagingTemplate.convertAndSend("/topic/rooms/" + roomId, RoomDeletedEvent.of(roomId));
+        messagingTemplate.convertAndSend(ROOM_LIST_TOPIC, RoomEvent.deleted(roomId));
     }
 
     /** skip-login 모드처럼 로그인 정보가 없으면 거부 */

@@ -51,6 +51,11 @@
           const sub = client.subscribe(`/topic/rooms/${roomId}`, (frame) => onMessage(JSON.parse(frame.body)));
           return () => sub.unsubscribe();
         },
+        /** 방 목록 변경 알림 (ROOM_CREATED / ROOM_DELETED) */
+        subscribeRoomList(onEvent) {
+          const sub = client.subscribe('/topic/rooms', (frame) => onEvent(JSON.parse(frame.body)));
+          return () => sub.unsubscribe();
+        },
         send(message) {
           client.publish({ destination: '/app/chat.send', body: JSON.stringify(message) });
         },
@@ -79,6 +84,7 @@
     ],
   };
   const listeners = {};
+  const roomListListeners = new Set();
   const delay = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 150));
 
   const mock = {
@@ -88,6 +94,7 @@
     createRoom: (name) => {
       const room = { id: ++seq, name, ownerId: MOCK_ME, createdAt: now() };
       db.rooms.unshift(room);
+      setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_CREATED', roomId: room.id, room: structuredClone(room) })), 100);
       return delay(room);
     },
     deleteRoom: (roomId) => {
@@ -96,7 +103,7 @@
       if (room.ownerId !== MOCK_ME) return Promise.reject(Object.assign(new Error('방을 만든 사람만 삭제할 수 있습니다'), { status: 403 }));
       db.rooms = db.rooms.filter((r) => r.id !== roomId);
       db.messages = db.messages.filter((m) => m.roomId !== roomId);
-      setTimeout(() => (listeners[roomId] || []).forEach((fn) => fn({ type: 'ROOM_DELETED', roomId })), 100);
+      setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_DELETED', roomId, room: null })), 100);
       return delay(null);
     },
     getMessages: (roomId) => delay(db.messages.filter((m) => m.roomId === roomId)),
@@ -106,6 +113,10 @@
         subscribe(roomId, onMessage) {
           (listeners[roomId] ||= new Set()).add(onMessage);
           return () => listeners[roomId].delete(onMessage);
+        },
+        subscribeRoomList(onEvent) {
+          roomListListeners.add(onEvent);
+          return () => roomListListeners.delete(onEvent);
         },
         send(message) {
           const saved = { ...message, id: ++seq, sentAt: now() };
