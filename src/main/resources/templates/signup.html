@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>가입하기 · FlowChat</title>
+  <link rel="stylesheet" th:href="@{/css/auth.css}" href="/css/auth.css">
+</head>
+<body>
+  <main class="auth">
+    <section class="card">
+      <h1 class="logo">FlowChat</h1>
+      <p class="tagline">가입하고 친구들과 대화를 시작하세요</p>
+
+      <!-- 백엔드에서 실패 시 model에 "error" 메시지를 담아 이 화면을 다시 보여주면 표시됨 -->
+      <div class="alert error" th:if="${error}" th:text="${error}"></div>
+
+      <!-- POST /signup (username, nickname, password) → 백엔드에서 구현 -->
+      <form class="form" th:action="@{/signup}" method="post">
+        <label class="field">
+          <input name="username" placeholder=" " autocomplete="username" minlength="4" maxlength="20"
+                 pattern="[a-zA-Z0-9_.]+" title="영문, 숫자, _ . 만 사용할 수 있어요" required autofocus
+                 th:value="${param.username}">
+          <span>아이디</span>
+        </label>
+        <label class="field">
+          <input name="nickname" placeholder=" " maxlength="20" required th:value="${param.nickname}">
+          <span>닉네임 (채팅에 표시)</span>
+        </label>
+        <label class="field">
+          <input name="password" type="password" placeholder=" " autocomplete="new-password" minlength="8" required>
+          <span>비밀번호 (8자 이상)</span>
+          <button type="button" class="toggle-pw" aria-label="비밀번호 보기">표시</button>
+        </label>
+        <button type="submit" class="primary">가입</button>
+      </form>
+    </section>
+
+    <section class="card sub">
+      계정이 있으신가요? <a th:href="@{/login}" href="/login">로그인</a>
+    </section>
+  </main>
+
+  <script th:src="@{/js/auth.js}" src="/js/auth.js"></script>
+</body>
+</html>

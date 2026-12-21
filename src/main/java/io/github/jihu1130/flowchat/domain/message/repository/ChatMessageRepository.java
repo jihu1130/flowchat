@@ -1,0 +1,29 @@
+package io.github.jihu1130.flowchat.domain.message.repository;
+
+import io.github.jihu1130.flowchat.domain.message.entity.ChatMessage;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+
+public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
+
+    /**
+     * 방의 메시지를 오래된 순으로 조회.
+     * join fetch: 보낸 사람(Member)을 한 번의 쿼리로 같이 가져와 N+1 문제 방지
+     */
+    @Query("""
+            select m from ChatMessage m
+            join fetch m.sender
+            where m.room.id = :roomId
+            order by m.sentAt asc, m.id asc
+            """)
+    List<ChatMessage> findAllByRoomIdWithSender(@Param("roomId") Long roomId);
+
+    /** 방 삭제 전에 그 방의 메시지를 한 번의 delete 쿼리로 모두 삭제 */
+    @Modifying(clearAutomatically = true)
+    @Query("delete from ChatMessage m where m.room.id = :roomId")
+    int deleteAllByRoomId(@Param("roomId") Long roomId);
+}

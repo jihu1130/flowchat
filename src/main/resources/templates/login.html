@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로그인 · FlowChat</title>
+  <link rel="stylesheet" th:href="@{/css/auth.css}" href="/css/auth.css">
+</head>
+<body>
+  <main class="auth">
+    <section class="card">
+      <h1 class="logo">FlowChat</h1>
+      <p class="tagline">친구들과 실시간으로 대화하세요</p>
+
+      <div class="alert error" th:if="${param.error}">아이디 또는 비밀번호가 올바르지 않습니다.</div>
+      <div class="alert info" th:if="${param.logout}">로그아웃되었습니다.</div>
+      <div class="alert info" th:if="${param.signup}">가입이 완료되었습니다. 로그인해 주세요.</div>
+
+      <!-- Spring Security 기본 로그인 처리: POST /login (username, password) -->
+      <form class="form" th:action="@{/login}" method="post">
+        <label class="field">
+          <input name="username" placeholder=" " autocomplete="username" required autofocus>
+          <span>아이디</span>
+        </label>
+        <label class="field">
+          <input name="password" type="password" placeholder=" " autocomplete="current-password" required>
+          <span>비밀번호</span>
+          <button type="button" class="toggle-pw" aria-label="비밀번호 보기">표시</button>
+        </label>
+        <button type="submit" class="primary">로그인</button>
+      </form>
+    </section>
+
+    <section class="card sub">
+      계정이 없으신가요? <a th:href="@{/signup}" href="/signup">가입하기</a>
+    </section>
+  </main>
+
+  <script th:src="@{/js/auth.js}" src="/js/auth.js"></script>
+</body>
+</html>
