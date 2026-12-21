@@ -17,7 +17,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 
 | 구분 | 사용 기술 |
 |---|---|
-| Backend | Java 17, Spring Boot 4, Spring Data JPA, Spring Security, Spring WebSocket(STOMP) |
+| Backend | Java 21, Spring Boot 4, Spring Data JPA, Spring Security, Spring WebSocket(STOMP) |
 | Database | MySQL 8 (테스트: H2) |
 | Frontend | HTML, CSS, JavaScript (Vanilla), Thymeleaf(로그인/가입 화면), STOMP.js |
 | Build | Gradle |
@@ -43,7 +43,7 @@ src/main/resources
 ## 실행 방법
 
 ### 1. 준비물
-- JDK 17 이상
+- JDK 21 이상
 - MySQL 8 (localhost:3306)
 
 ### 2. 비밀 설정 파일 만들기
