@@ -67,7 +67,7 @@ public class ChatRoomApiController {
     /** 방 삭제 (공개 방: 만든 사람 / 1:1 방: 두 참여자). 성공 시 204 + 삭제 알림 */
     @DeleteMapping("/{roomId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long roomId, @AuthenticationPrincipal UserDetails user) {
+    public void delete(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
         var deleted = chatRoomService.delete(roomId, requireLogin(user));
         RoomEvent event = RoomEvent.deleted(roomId);
         if (deleted.direct()) {

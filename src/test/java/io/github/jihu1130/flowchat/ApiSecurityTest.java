@@ -128,6 +128,18 @@ class ApiSecurityTest {
     // ---------- REST API ----------
 
     @Test
+    @DisplayName("GET /api/members/search: 아이디로 회원 찾기 (관계 포함), 없으면 404")
+    void memberSearch() throws Exception {
+        mvc.perform(get("/api/members/search").param("username", "guest").with(user("owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.member.username").value("guest"))
+                .andExpect(jsonPath("$.relation").value("NONE"));
+
+        mvc.perform(get("/api/members/search").param("username", "nobody").with(user("owner")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     @DisplayName("GET /api/me 는 로그인한 사용자 정보를 돌려준다")
     void me() throws Exception {
         mvc.perform(get("/api/me").with(user("owner")))

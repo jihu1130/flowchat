@@ -25,7 +25,7 @@ public class FriendApiController {
 
     /** 아이디로 회원 찾기 (정확히 일치) */
     @GetMapping("/members/search")
-    public MemberSearchResponse search(@RequestParam String username, @AuthenticationPrincipal UserDetails user) {
+    public MemberSearchResponse search(@RequestParam("username") String username, @AuthenticationPrincipal UserDetails user) {
         return friendService.search(me(user), username);
     }
 
@@ -48,21 +48,21 @@ public class FriendApiController {
 
     @PostMapping("/friends/requests/{requestId}/accept")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void accept(@PathVariable Long requestId, @AuthenticationPrincipal UserDetails user) {
+    public void accept(@PathVariable("requestId") Long requestId, @AuthenticationPrincipal UserDetails user) {
         notify(friendService.accept(me(user), requestId));
     }
 
     /** 받은 요청 거절 / 보낸 요청 취소 */
     @DeleteMapping("/friends/requests/{requestId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void decline(@PathVariable Long requestId, @AuthenticationPrincipal UserDetails user) {
+    public void decline(@PathVariable("requestId") Long requestId, @AuthenticationPrincipal UserDetails user) {
         notify(friendService.decline(me(user), requestId));
     }
 
     /** 친구 끊기 */
     @DeleteMapping("/friends/{friendId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void remove(@PathVariable Long friendId, @AuthenticationPrincipal UserDetails user) {
+    public void remove(@PathVariable("friendId") Long friendId, @AuthenticationPrincipal UserDetails user) {
         notify(friendService.remove(me(user), friendId));
     }
 

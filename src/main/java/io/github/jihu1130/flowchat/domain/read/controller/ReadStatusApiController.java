@@ -19,7 +19,7 @@ public class ReadStatusApiController {
     /** 이 방에서 messageId까지 읽음 처리 → 이후 방 목록의 unreadCount가 줄어듦. 성공 시 204 */
     @PutMapping("/api/rooms/{roomId}/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void markRead(@PathVariable Long roomId,
+    public void markRead(@PathVariable("roomId") Long roomId,
                          @Valid @RequestBody MarkReadRequest request,
                          @AuthenticationPrincipal UserDetails user) {
         if (user == null) {
