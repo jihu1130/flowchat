@@ -15,15 +15,21 @@ public interface RoomReadStatusRepository extends JpaRepository<RoomReadStatus, 
 
     /**
      * 회원의 방별 안 읽은 메시지 수 (쿼리 1번).
-     * 남이 보낸 메시지 중 내가 읽은 위치(없으면 0)보다 뒤에 있는 것만 셈.
+     * 내가 볼 수 있는 방(공개 방 + 내 1:1 방)에서, 남이 보낸 메시지 중
+     * 내가 읽은 위치(없으면 0)보다 뒤에 있는 것만 셈.
      * 결과: [roomId, count] 목록 (안 읽은 게 없는 방은 빠짐)
      */
     @Query("""
             select m.room.id, count(m)
             from ChatMessage m
+            join m.room room
+            left join room.memberA ma
+            left join room.memberB mb
             left join RoomReadStatus r on r.room = m.room and r.member.id = :memberId
             where m.sender.id <> :memberId
               and m.id > coalesce(r.lastReadMessageId, 0)
+              and (room.type = io.github.jihu1130.flowchat.domain.room.entity.ChatRoom.Type.GROUP
+                   or ma.id = :memberId or mb.id = :memberId)
             group by m.room.id
             """)
     List<Object[]> countUnreadByRoom(@Param("memberId") Long memberId);

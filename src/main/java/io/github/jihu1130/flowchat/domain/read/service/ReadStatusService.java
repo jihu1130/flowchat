@@ -44,6 +44,7 @@ public class ReadStatusService {
         }
         Member member = findMember(username);
         ChatRoom room = chatRoomRepository.findById(roomId)
+                .filter(r -> r.isAccessibleBy(member.getId())) // 남의 1:1 방은 없는 방처럼
                 .orElseThrow(() -> new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId));
 
         readStatusRepository.findByMemberIdAndRoomId(member.getId(), roomId)

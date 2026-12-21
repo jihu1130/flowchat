@@ -38,4 +38,7 @@ out/
 
 ### 비밀번호 / API 키 (절대 커밋 금지) ###
 application-secret.yaml
+
+### 사용자가 올린 파일 (프로필 사진 등) ###
+/uploads/
 .claude/

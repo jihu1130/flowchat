@@ -6,3 +6,7 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+
+app:
+  # 테스트 업로드는 build 폴더 안에 (clean 하면 지워짐)
+  upload-dir: build/test-uploads

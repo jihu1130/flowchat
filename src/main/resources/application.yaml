@@ -14,3 +14,12 @@ spring:
       ddl-auto: update
     show-sql: true
     open-in-view: false
+  servlet:
+    multipart:
+      # 프로필 사진 업로드 제한 (서비스에서도 2MB 검사)
+      max-file-size: 2MB
+      max-request-size: 3MB
+
+app:
+  # 업로드 파일 저장 폴더 (프로젝트 폴더 기준, git 제외)
+  upload-dir: uploads

@@ -5,17 +5,29 @@
   const els = {
     app: document.querySelector('.app'),
     nickModal: $('nickname-modal'), nickForm: $('nickname-form'), nickInput: $('nickname-input'),
-    changeNick: $('change-nick'),
+    meBtn: $('me-btn'), meAvatar: $('me-avatar'), meName: $('me-name'),
+    tabChats: $('tab-chats'), tabFriends: $('tab-friends'), requestBadge: $('request-badge'),
+    panelChats: $('panel-chats'), panelFriends: $('panel-friends'),
     roomForm: $('room-form'), roomInput: $('room-input'), roomList: $('room-list'),
-    roomTitle: $('room-title'), status: $('conn-status'), back: $('back'),
+    searchForm: $('friend-search-form'), searchInput: $('friend-search-input'), searchResult: $('friend-search-result'),
+    receivedList: $('received-list'), sentList: $('sent-list'), friendList: $('friend-list'),
+    receivedCount: $('received-count'), sentCount: $('sent-count'), friendCount: $('friend-count'),
+    roomAvatar: $('room-avatar'), roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
+    status: $('conn-status'), back: $('back'),
     messages: $('messages'), msgForm: $('message-form'), msgInput: $('message-input'),
     toast: $('toast'),
     membersBtn: $('members-btn'), membersCount: $('members-count'), membersList: $('members-list'),
+    profileModal: $('profile-modal'), profileClose: $('profile-close'), profileAvatar: $('profile-avatar'),
+    profileImageInput: $('profile-image-input'), profileImageRemove: $('profile-image-remove'),
+    profileForm: $('profile-form'), profileUsername: $('profile-username'),
+    profileNickname: $('profile-nickname'), profileStatus: $('profile-status'),
+    passwordForm: $('password-form'), pwCurrent: $('pw-current'), pwNew: $('pw-new'), pwConfirm: $('pw-confirm'),
+    logoutBtn: $('logout-btn'),
   };
 
   const state = {
-    nickname: localStorage.getItem('flowchat.nickname') || '',
-    myId: null, // 로그인 회원 id (/api/me). 없으면(mock) 닉네임으로 구분
+    me: null,            // 로그인 사용자 { id, username, nickname, statusMessage, profileImageUrl }
+    nickname: localStorage.getItem('flowchat.nickname') || '', // 로그인 정보 없을 때(skip-login)만 사용
     rooms: [],
     currentRoom: null,
     unsubscribe: null,
@@ -27,13 +39,39 @@
     loadingOlder: false, // 이전 메시지 불러오는 중
     presenceVersion: -1, // 마지막으로 반영한 접속자 정보 버전
     unsubscribePresence: null,
+    friends: [],
+    requests: { received: [], sent: [] },
   };
 
   const PAGE_SIZE = 50;
+  const myId = () => state.me?.id ?? null;
 
   // ---------- 유틸 ----------
   const COLORS = ['#3b5bdb', '#0ca678', '#f08c00', '#e64980', '#7048e8', '#1098ad'];
   const colorOf = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+
+  /** 아바타 요소 채우기: 사진이 있으면 사진, 없으면 이름 첫 글자 + 색 */
+  function fillAvatar(el, name, imageUrl) {
+    el.innerHTML = '';
+    el.style.background = '';
+    if (imageUrl) {
+      const img = document.createElement('img');
+      img.src = imageUrl;
+      img.alt = '';
+      img.loading = 'lazy';
+      el.append(img);
+    } else {
+      el.style.background = colorOf(name || '?');
+      el.textContent = (name || '?').charAt(0);
+    }
+    return el;
+  }
+
+  function avatar(name, imageUrl, size = '') {
+    const el = document.createElement('span');
+    el.className = `avatar ${size}`.trim();
+    return fillAvatar(el, name, imageUrl);
+  }
 
   function showToast(text) {
     els.toast.textContent = text;
@@ -51,7 +89,36 @@
     els.status.textContent = api.isMock ? `${text} (mock)` : text;
   }
 
-  // ---------- 닉네임 ----------
+  function button(text, className, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = className;
+    b.textContent = text;
+    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(e); });
+    return b;
+  }
+
+  // ---------- 탭 ----------
+  function switchTab(name) {
+    const chats = name === 'chats';
+    els.tabChats.classList.toggle('active', chats);
+    els.tabFriends.classList.toggle('active', !chats);
+    els.tabChats.setAttribute('aria-selected', String(chats));
+    els.tabFriends.setAttribute('aria-selected', String(!chats));
+    els.panelChats.hidden = !chats;
+    els.panelFriends.hidden = chats;
+    if (!chats) loadFriends();
+  }
+  els.tabChats.addEventListener('click', () => switchTab('chats'));
+  els.tabFriends.addEventListener('click', () => switchTab('friends'));
+
+  // ---------- 내 정보 / 닉네임 (skip-login) ----------
+  function renderMe() {
+    const name = state.me?.nickname || state.nickname || '닉네임 설정';
+    fillAvatar(els.meAvatar, name, state.me?.profileImageUrl);
+    els.meName.textContent = name;
+  }
+
   function askNickname() {
     els.nickInput.value = state.nickname;
     els.nickModal.classList.remove('hidden');
@@ -63,13 +130,222 @@
     if (!name) return;
     state.nickname = name;
     localStorage.setItem('flowchat.nickname', name);
-    els.changeNick.textContent = `${name} · 변경`;
     els.nickModal.classList.add('hidden');
+    renderMe();
     if (state.currentRoom) openRoom(state.currentRoom); // 내 메시지 표시 갱신
   });
-  els.changeNick.addEventListener('click', askNickname);
+  els.meBtn.addEventListener('click', () => (state.me ? openProfile() : askNickname()));
+
+  // ---------- 프로필 설정 ----------
+  function openProfile() {
+    const me = state.me;
+    fillAvatar(els.profileAvatar, me.nickname, me.profileImageUrl);
+    els.profileUsername.textContent = `@${me.username}`;
+    els.profileNickname.value = me.nickname;
+    els.profileStatus.value = me.statusMessage || '';
+    els.profileImageRemove.hidden = !me.profileImageUrl;
+    els.passwordForm.reset();
+    els.profileModal.classList.remove('hidden');
+    els.profileNickname.focus();
+  }
+  const closeProfile = () => els.profileModal.classList.add('hidden');
+  els.profileClose.addEventListener('click', closeProfile);
+  els.profileModal.addEventListener('click', (e) => { if (e.target === els.profileModal) closeProfile(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.profileModal.classList.contains('hidden')) closeProfile();
+  });
+
+  /** 내 정보가 바뀌면 헤더/모달/화면의 내 메시지에 반영 */
+  function applyMe(me) {
+    state.me = me;
+    renderMe();
+    fillAvatar(els.profileAvatar, me.nickname, me.profileImageUrl);
+    els.profileImageRemove.hidden = !me.profileImageUrl;
+  }
+
+  els.profileForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      applyMe(await api.updateProfile(els.profileNickname.value.trim(), els.profileStatus.value.trim()));
+      showToast('프로필을 저장했어요');
+      closeProfile();
+    } catch (err) {
+      showToast(err.message || '프로필을 저장하지 못했어요');
+    }
+  });
+
+  els.profileImageInput.addEventListener('change', async () => {
+    const file = els.profileImageInput.files[0];
+    els.profileImageInput.value = ''; // 같은 파일을 다시 골라도 change가 오도록
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { showToast('이미지는 2MB 이하여야 해요'); return; }
+    try {
+      applyMe(await api.uploadProfileImage(file));
+      showToast('프로필 사진을 바꿨어요');
+    } catch (err) {
+      showToast(err.message || '사진을 올리지 못했어요');
+    }
+  });
+
+  els.profileImageRemove.addEventListener('click', async () => {
+    try {
+      applyMe(await api.removeProfileImage());
+      showToast('프로필 사진을 삭제했어요');
+    } catch (err) {
+      showToast(err.message || '사진을 삭제하지 못했어요');
+    }
+  });
+
+  els.passwordForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (els.pwNew.value !== els.pwConfirm.value) { showToast('새 비밀번호 확인이 일치하지 않아요'); return; }
+    try {
+      await api.changePassword(els.pwCurrent.value, els.pwNew.value);
+      els.passwordForm.reset();
+      els.passwordForm.closest('details').open = false;
+      showToast('비밀번호를 변경했어요');
+    } catch (err) {
+      showToast(err.message || '비밀번호를 변경하지 못했어요');
+    }
+  });
+
+  els.logoutBtn.addEventListener('click', () => api.logout());
+
+  // ---------- 친구 ----------
+  async function loadFriends() {
+    if (!state.me) return;
+    try {
+      const [friends, requests] = await Promise.all([api.getFriends(), api.getFriendRequests()]);
+      state.friends = friends;
+      state.requests = requests;
+      renderFriends();
+    } catch (err) {
+      console.error(err);
+      showToast('친구 목록을 불러오지 못했어요');
+    }
+  }
+
+  function personRow(member, actions = []) {
+    const li = document.createElement('li');
+    li.className = 'person';
+    const info = document.createElement('div');
+    info.className = 'person-info';
+    const name = document.createElement('strong');
+    name.textContent = member.nickname;
+    const sub = document.createElement('small');
+    sub.textContent = member.statusMessage || `@${member.username}`;
+    info.append(name, sub);
+    const box = document.createElement('div');
+    box.className = 'person-actions';
+    box.append(...actions);
+    li.append(avatar(member.nickname, member.profileImageUrl), info, box);
+    return li;
+  }
+
+  function emptyRow(text) {
+    const li = document.createElement('li');
+    li.className = 'people-empty';
+    li.textContent = text;
+    return li;
+  }
+
+  function renderFriends() {
+    const { received, sent } = state.requests;
+    els.receivedList.replaceChildren(...(received.length ? received.map((r) => personRow(r.member, [
+      button('수락', 'btn-sm primary', () => friendAction(() => api.acceptFriendRequest(r.requestId), `${r.member.nickname}님과 친구가 됐어요`)),
+      button('거절', 'btn-sm ghost', () => friendAction(() => api.declineFriendRequest(r.requestId))),
+    ])) : [emptyRow('받은 요청이 없어요')]));
+
+    els.sentList.replaceChildren(...(sent.length ? sent.map((r) => personRow(r.member, [
+      button('취소', 'btn-sm ghost', () => friendAction(() => api.declineFriendRequest(r.requestId), '요청을 취소했어요')),
+    ])) : [emptyRow('보낸 요청이 없어요')]));
+
+    els.friendList.replaceChildren(...(state.friends.length ? state.friends.map((f) => personRow(f, [
+      button('채팅', 'btn-sm primary', () => startDirect(f)),
+      button('삭제', 'btn-sm ghost', () => {
+        if (confirm(`${f.nickname}님을 친구에서 삭제할까요?`)) friendAction(() => api.removeFriend(f.id), '친구를 삭제했어요');
+      }),
+    ])) : [emptyRow('아직 친구가 없어요. 아이디로 검색해 친구를 추가해 보세요')]));
+
+    els.receivedCount.textContent = received.length || '';
+    els.sentCount.textContent = sent.length || '';
+    els.friendCount.textContent = state.friends.length || '';
+    els.requestBadge.hidden = received.length === 0;
+    els.requestBadge.textContent = received.length;
+  }
+
+  /** 친구 관련 요청 실행 → 성공하면 목록/검색 결과 새로고침 */
+  async function friendAction(fn, successText) {
+    try {
+      await fn();
+      if (successText) showToast(successText);
+      await loadFriends();
+      if (els.searchInput.value.trim()) searchMember(els.searchInput.value.trim());
+    } catch (err) {
+      showToast(err.message || '요청을 처리하지 못했어요');
+    }
+  }
+
+  async function searchMember(username) {
+    els.searchResult.replaceChildren();
+    try {
+      const r = await api.searchMember(username);
+      const m = r.member;
+      const actions = {
+        ME: [Object.assign(document.createElement('span'), { className: 'tag', textContent: '나' })],
+        FRIEND: [button('채팅', 'btn-sm primary', () => startDirect(m))],
+        SENT: [button('요청 취소', 'btn-sm ghost', () => friendAction(() => api.declineFriendRequest(r.requestId), '요청을 취소했어요'))],
+        RECEIVED: [button('수락', 'btn-sm primary', () => friendAction(() => api.acceptFriendRequest(r.requestId), `${m.nickname}님과 친구가 됐어요`))],
+        NONE: [button('친구 요청', 'btn-sm primary', () => friendAction(() => api.sendFriendRequest(m.username), '친구 요청을 보냈어요'))],
+      }[r.relation];
+      const list = document.createElement('ul');
+      list.className = 'people-list search';
+      list.append(personRow(m, actions));
+      els.searchResult.replaceChildren(list);
+    } catch (err) {
+      const p = document.createElement('p');
+      p.className = 'search-empty';
+      p.textContent = err.status === 404 ? '해당 아이디의 회원이 없어요' : (err.message || '검색하지 못했어요');
+      els.searchResult.replaceChildren(p);
+    }
+  }
+  els.searchForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = els.searchInput.value.trim();
+    if (q) searchMember(q);
+  });
+
+  /** /user/queue/friends 알림 */
+  function onFriendEvent(e) {
+    const name = e.member?.nickname ?? '누군가';
+    const text = {
+      REQUEST_RECEIVED: `${name}님이 친구 요청을 보냈어요`,
+      REQUEST_ACCEPTED: `${name}님과 친구가 됐어요`,
+    }[e.type];
+    if (text) showToast(text);
+    loadFriends();
+    // 검색 결과 카드의 버튼(요청 취소/수락 등)도 최신 관계로
+    if (els.searchResult.childElementCount && els.searchInput.value.trim()) searchMember(els.searchInput.value.trim());
+  }
+
+  /** 친구와 1:1 채팅 시작 (있으면 기존 방) */
+  async function startDirect(friend) {
+    try {
+      const room = await api.openDirect(friend.id);
+      addRoom(room);
+      switchTab('chats');
+      openRoom(state.rooms.find((r) => r.id === room.id));
+    } catch (err) {
+      showToast(err.message || '채팅을 시작하지 못했어요');
+    }
+  }
 
   // ---------- 채팅방 목록 ----------
+  const isDirect = (room) => room.type === 'DIRECT';
+  const roomName = (room) => (isDirect(room) ? (room.partner?.nickname ?? '알 수 없음') : room.name);
+  /** 삭제 가능: 1:1 방은 참여자 누구나, 공개 방은 만든 사람 */
+  const canDelete = (room) => isDirect(room) || (myId() != null && room.ownerId === myId());
+
   /** 브라우저 탭 제목에 전체 안 읽은 수: "(3) FlowChat" */
   function updateTitle() {
     const total = state.rooms
@@ -78,64 +354,68 @@
     document.title = total > 0 ? `(${total > 99 ? '99+' : total}) FlowChat` : 'FlowChat';
   }
 
-  function renderRooms() {
-    updateTitle();
-    els.roomList.innerHTML = '';
-    if (state.rooms.length === 0) {
-      const li = document.createElement('li');
-      li.className = 'empty-rooms';
-      li.textContent = '아직 채팅방이 없어요';
-      els.roomList.append(li);
-      return;
+  function roomItem(room) {
+    const li = document.createElement('li');
+    li.classList.toggle('active', state.currentRoom?.id === room.id);
+    const name = document.createElement('span');
+    name.className = 'room-name';
+    name.textContent = roomName(room);
+    li.append(
+      isDirect(room) ? avatar(roomName(room), room.partner?.profileImageUrl) : avatar(room.name, null, 'square'),
+      name,
+    );
+
+    // 안 읽은 메시지 수 (지금 보고 있는 방은 표시 안 함)
+    const unread = state.currentRoom?.id === room.id ? 0 : (room.unreadCount || 0);
+    if (unread > 0) {
+      const badge = document.createElement('span');
+      badge.className = 'unread-badge';
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      badge.setAttribute('aria-label', `안 읽은 메시지 ${unread}개`);
+      li.append(badge);
+      li.classList.add('has-unread');
     }
-    for (const room of state.rooms) {
-      const li = document.createElement('li');
-      li.classList.toggle('active', state.currentRoom?.id === room.id);
-      const avatar = document.createElement('span');
-      avatar.className = 'room-avatar';
-      avatar.style.background = colorOf(room.name);
-      avatar.textContent = room.name.charAt(0);
-      const name = document.createElement('span');
-      name.className = 'room-name';
-      name.textContent = room.name;
-      li.append(avatar, name);
 
-      // 안 읽은 메시지 수 (지금 보고 있는 방은 표시 안 함)
-      const unread = state.currentRoom?.id === room.id ? 0 : (room.unreadCount || 0);
-      if (unread > 0) {
-        const badge = document.createElement('span');
-        badge.className = 'unread-badge';
-        badge.textContent = unread > 99 ? '99+' : String(unread);
-        badge.setAttribute('aria-label', `안 읽은 메시지 ${unread}개`);
-        li.append(badge);
-        li.classList.add('has-unread');
-      }
-
-      // 내가 만든 방에만 삭제 버튼
-      if (isMyRoom(room)) {
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'room-delete';
-        del.title = '채팅방 삭제';
-        del.setAttribute('aria-label', `${room.name} 삭제`);
-        del.textContent = '×';
-        del.addEventListener('click', (e) => {
-          e.stopPropagation(); // 방 열기 클릭과 분리
-          deleteRoom(room);
-        });
-        li.append(del);
-      }
-
-      li.addEventListener('click', () => openRoom(room));
-      els.roomList.append(li);
+    if (canDelete(room)) {
+      const del = button('×', 'room-delete', () => deleteRoom(room));
+      del.title = isDirect(room) ? '1:1 채팅방 삭제' : '채팅방 삭제';
+      del.setAttribute('aria-label', `${roomName(room)} 삭제`);
+      li.append(del);
     }
+
+    li.addEventListener('click', () => openRoom(room));
+    return li;
   }
 
-  /** 로그인했으면 회원 id로, mock이면 mock의 '나' id로 비교 */
-  const isMyRoom = (room) => room.ownerId === (state.myId ?? (api.isMock ? api.mockMeId : undefined));
+  function sectionTitle(text) {
+    const li = document.createElement('li');
+    li.className = 'list-section';
+    li.textContent = text;
+    return li;
+  }
+
+  function renderRooms() {
+    updateTitle();
+    const direct = state.rooms.filter(isDirect);
+    const group = state.rooms.filter((r) => !isDirect(r));
+    const items = [];
+    if (direct.length) items.push(sectionTitle('1:1 채팅'), ...direct.map(roomItem));
+    items.push(sectionTitle('공개 채팅방'));
+    if (group.length) items.push(...group.map(roomItem));
+    else {
+      const li = document.createElement('li');
+      li.className = 'empty-rooms';
+      li.textContent = '아직 공개 채팅방이 없어요';
+      items.push(li);
+    }
+    els.roomList.replaceChildren(...items);
+  }
 
   async function deleteRoom(room) {
-    if (!confirm(`'${room.name}' 채팅방을 삭제할까요?\n방의 모든 메시지도 함께 삭제되며 되돌릴 수 없어요.`)) return;
+    const msg = isDirect(room)
+      ? `${roomName(room)}님과의 1:1 채팅방을 삭제할까요?\n두 사람 모두에게서 대화 내용이 삭제되며 되돌릴 수 없어요.`
+      : `'${room.name}' 채팅방을 삭제할까요?\n방의 모든 메시지도 함께 삭제되며 되돌릴 수 없어요.`;
+    if (!confirm(msg)) return;
     try {
       await api.deleteRoom(room.id);
       removeRoom(room.id);
@@ -153,23 +433,27 @@
     renderRooms();
   }
 
-  /** /topic/rooms 알림 처리: 방 생성/삭제, 다른 방의 새 메시지(안 읽은 수) 실시간 반영 */
+  /** 방 목록 알림 처리 (/topic/rooms: 공개 방, /user/queue/rooms: 내 1:1 방) */
   function onRoomListEvent(e) {
     if (e.type === 'MESSAGE_CREATED') {
       // 보고 있는 방은 방 메시지 구독에서 읽음 처리, 내가 보낸 건 세지 않음
-      if (e.roomId === state.currentRoom?.id || e.senderId === state.myId) return;
+      if (e.roomId === state.currentRoom?.id || e.senderId === myId()) return;
       const room = state.rooms.find((r) => r.id === e.roomId);
       if (room) {
         room.unreadCount = (room.unreadCount || 0) + 1;
         renderRooms();
+      } else {
+        loadRooms(); // 목록에 없는 방(방금 생긴 1:1 방 등) → 목록 새로 받기
       }
     } else if (e.type === 'ROOM_CREATED') {
       addRoom(e.room);
+      if (isDirect(e.room)) showToast(`${roomName(e.room)}님이 1:1 채팅을 시작했어요`);
     } else if (e.type === 'ROOM_DELETED') {
       const room = state.rooms.find((r) => r.id === e.roomId);
       const wasHere = state.currentRoom?.id === e.roomId;
       removeRoom(e.roomId);
-      if (wasHere && room && !isMyRoom(room)) showToast('방장이 채팅방을 삭제했어요');
+      // 내가 지운 경우엔 이미 목록에서 빠져 있어 room이 없음 → 안내 안 함
+      if (wasHere && room) showToast(isDirect(room) ? '상대가 1:1 채팅방을 삭제했어요' : '방장이 채팅방을 삭제했어요');
     }
   }
 
@@ -180,6 +464,23 @@
     renderRooms();
   }
 
+  function setRoomHeader(room) {
+    if (!room) {
+      els.roomTitle.textContent = '채팅방을 선택하세요';
+      els.roomAvatar.hidden = true;
+      els.roomSubtitle.hidden = true;
+      return;
+    }
+    els.roomTitle.textContent = roomName(room);
+    els.roomAvatar.hidden = false;
+    if (isDirect(room)) fillAvatar(els.roomAvatar, roomName(room), room.partner?.profileImageUrl);
+    else fillAvatar(els.roomAvatar, room.name, null);
+    els.roomAvatar.classList.toggle('square', !isDirect(room));
+    const sub = isDirect(room) ? (room.partner?.statusMessage || '1:1 채팅') : '공개 채팅방';
+    els.roomSubtitle.textContent = sub;
+    els.roomSubtitle.hidden = false;
+  }
+
   function closeRoom() {
     state.unsubscribe?.();
     state.unsubscribe = null;
@@ -187,9 +488,9 @@
     state.currentRoom = null;
     state.messages = [];
     state.hasMore = false;
-    els.roomTitle.textContent = '채팅방을 선택하세요';
+    setRoomHeader(null);
     els.msgForm.hidden = true;
-    els.messages.innerHTML = '<div class="empty">왼쪽에서 채팅방을 고르거나 새로 만들어 보세요.</div>';
+    els.messages.innerHTML = '<div class="empty">왼쪽에서 채팅방을 고르거나, 친구 탭에서 1:1 채팅을 시작해 보세요.</div>';
     els.app.classList.remove('in-room');
   }
 
@@ -199,8 +500,7 @@
   let pendingRead = null; // { roomId, messageId }
 
   function markRead(roomId, messageId) {
-    if (state.myId == null && !api.isMock) return; // 로그인 정보 없으면(skip-login) 저장 안 함
-    if (messageId == null) return;
+    if (!state.me || messageId == null) return; // 로그인 정보 없으면(skip-login) 저장 안 함
     if (!pendingRead || pendingRead.roomId !== roomId || messageId > pendingRead.messageId) {
       pendingRead = { roomId, messageId };
     }
@@ -259,13 +559,13 @@
       openRoom(state.rooms.find((r) => r.id === room.id));
     } catch (err) {
       console.error(err);
-      showToast('채팅방을 만들지 못했어요');
+      showToast(err.message || '채팅방을 만들지 못했어요');
     }
   });
 
   // ---------- 메시지 ----------
-  /** 내 메시지인지: 로그인했으면 회원 id로, 아니면(mock) 닉네임으로 비교 */
-  const isMine = (m) => (state.myId != null ? m.senderId === state.myId : m.sender === state.nickname);
+  /** 내 메시지인지: 로그인했으면 회원 id로, 아니면(skip-login) 닉네임으로 비교 */
+  const isMine = (m) => (state.me ? m.senderId === state.me.id : m.sender === state.nickname);
   /** 연속 메시지 묶기용 보낸 사람 키 (닉네임이 같아도 다른 사람이면 구분) */
   const senderKey = (m) => (m.senderId != null ? `id:${m.senderId}` : `name:${m.sender}`);
 
@@ -283,14 +583,23 @@
     }
 
     const mine = isMine(m);
+    const first = senderKey(m) !== state.lastSender; // 같은 사람의 연속 메시지 중 첫 번째
     const wrap = document.createElement('div');
-    wrap.className = 'msg' + (mine ? ' mine' : '');
+    wrap.className = 'msg' + (mine ? ' mine' : '') + (first ? ' first' : '');
 
-    if (!mine && senderKey(m) !== state.lastSender) {
+    if (!mine) {
+      // 첫 메시지에만 사진/이름, 이어지는 메시지는 같은 폭의 빈 자리로 정렬
+      const side = first ? avatar(m.sender, m.senderProfileImageUrl, 'sm') : document.createElement('span');
+      side.classList.add('msg-avatar');
+      wrap.append(side);
+    }
+    const body = document.createElement('div');
+    body.className = 'msg-body';
+    if (!mine && first) {
       const s = document.createElement('div');
       s.className = 'sender';
       s.textContent = m.sender;
-      wrap.append(s);
+      body.append(s);
     }
     const row = document.createElement('div');
     row.className = 'row';
@@ -301,7 +610,8 @@
     time.className = 'time';
     time.textContent = fmtTime(m.sentAt);
     row.append(bubble, time);
-    wrap.append(row);
+    body.append(row);
+    wrap.append(body);
     els.messages.append(wrap);
     state.lastSender = senderKey(m);
   }
@@ -385,7 +695,7 @@
     renderMembers(p.members);
 
     // 다른 사람의 입장/퇴장 안내 (내 입장/퇴장은 표시하지 않음)
-    if (p.event && p.member && p.member.id !== state.myId) {
+    if (p.event && p.member && p.member.id !== myId()) {
       addSystemNotice(`${p.member.nickname}님이 ${p.event === 'JOIN' ? '입장했어요' : '나갔어요'}`);
     }
   }
@@ -396,14 +706,10 @@
     els.membersList.innerHTML = '';
     for (const m of members) {
       const li = document.createElement('li');
-      const avatar = document.createElement('span');
-      avatar.className = 'avatar';
-      avatar.style.background = colorOf(m.nickname);
-      avatar.textContent = m.nickname.charAt(0);
       const name = document.createElement('span');
       name.textContent = m.nickname;
-      li.append(avatar, name);
-      if (m.id === state.myId) {
+      li.append(avatar(m.nickname, null, 'sm'), name);
+      if (m.id === myId()) {
         const me = document.createElement('span');
         me.className = 'me';
         me.textContent = '나';
@@ -448,13 +754,14 @@
   });
 
   async function openRoom(room) {
+    if (!room) return;
     state.unsubscribe?.();
     resetMembers();
     state.currentRoom = room;
     state.messages = [];
     state.hasMore = false;
     state.loadingOlder = false;
-    els.roomTitle.textContent = room.name;
+    setRoomHeader(room);
     els.msgForm.hidden = false;
     els.app.classList.add('in-room');
     const listed = state.rooms.find((r) => r.id === room.id);
@@ -519,6 +826,7 @@
 
   // ---------- 시작 ----------
   let connectedOnce = false;
+  const subscriptions = [];
 
   function connectSocket() {
     setStatus('wait');
@@ -527,9 +835,13 @@
         onConnect: () => {
           setStatus('on');
           // 연결될 때마다(재연결 포함) 구독을 새로 걸어야 함
-          state.unsubscribeRoomList?.();
-          state.unsubscribeRoomList = state.socket.subscribeRoomList(onRoomListEvent);
-          if (connectedOnce) loadRooms(); // 끊긴 동안 놓친 방 변경 반영
+          subscriptions.splice(0).forEach((unsub) => unsub());
+          subscriptions.push(state.socket.subscribeRoomList(onRoomListEvent));
+          if (state.me) {
+            subscriptions.push(state.socket.subscribeMyRooms(onRoomListEvent));
+            subscriptions.push(state.socket.subscribeFriends(onFriendEvent));
+          }
+          if (connectedOnce) { loadRooms(); loadFriends(); } // 끊긴 동안 놓친 변경 반영
           connectedOnce = true;
           if (state.currentRoom) openRoom(state.currentRoom); // 재연결 시 재구독
         },
@@ -542,23 +854,19 @@
   }
 
   async function init() {
-    // 로그인한 사용자가 있으면 그 닉네임 사용, 없으면(mock/skip-login) 닉네임 직접 입력
-    let me = null;
-    try { me = await api.getMe(); } catch (err) { console.error(err); }
+    // 로그인한 사용자가 있으면 그 프로필 사용, 없으면(skip-login) 닉네임 직접 입력
+    try { state.me = await api.getMe(); } catch (err) { console.error(err); }
 
-    if (me) {
-      state.nickname = me.nickname;
-      state.myId = me.id;
-      els.changeNick.textContent = `${me.nickname} · 로그아웃`;
-      els.changeNick.title = '로그아웃';
-      els.changeNick.removeEventListener('click', askNickname);
-      els.changeNick.addEventListener('click', () => api.logout());
-    } else if (state.nickname) {
-      els.changeNick.textContent = `${state.nickname} · 변경`;
+    if (state.me) {
+      state.nickname = state.me.nickname;
     } else {
-      askNickname();
+      els.tabFriends.hidden = true; // 친구 기능은 로그인 필요
+      els.logoutBtn.hidden = true;
+      if (!state.nickname) askNickname();
     }
+    renderMe();
     loadRooms();
+    loadFriends(); // 받은 요청 배지 표시용
     connectSocket();
   }
   init();

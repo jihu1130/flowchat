@@ -1,40 +1,92 @@
 # FlowChat API 명세
 
 모든 API는 **로그인(세션) 필요**합니다. 로그인하지 않으면 `/login` 화면으로 이동합니다.
-오류 응답은 `{ "message": "..." }` 형태입니다. (400 잘못된 요청 / 403 권한 없음 / 404 없음)
+오류 응답은 `{ "message": "..." }` 형태입니다. (400 잘못된 요청 / 403 권한 없음 / 404 없음 / 413 파일 너무 큼)
 
-## REST
+## 내 정보 / 프로필
 
 ### 로그인 사용자
-`GET /api/me` → `{ "id": 3, "username": "jihu", "nickname": "지후" }` (로그인 정보 없으면 204)
+`GET /api/me` (로그인 정보 없으면 204)
+```json
+{ "id": 3, "username": "jihu", "nickname": "지후", "statusMessage": "공부 중", "profileImageUrl": "/uploads/profile/....png" }
+```
+`statusMessage`, `profileImageUrl`은 없으면 `null` (프론트는 이름 첫 글자 아바타 표시)
+
+### 닉네임 / 상태 메시지 변경
+`PATCH /api/me/profile` 요청: `{ "nickname": "지후", "statusMessage": "공부 중" }` → 바뀐 내 정보
+- 닉네임 1~20자 필수, 상태 메시지 0~60자 (빈 값이면 지움). 앞뒤 공백 제거
+- 메시지의 보낸 사람 이름은 조회 시점의 닉네임이라, 바꾸면 이전 메시지에도 새 이름이 보임
+
+### 비밀번호 변경
+`PUT /api/me/password` 요청: `{ "currentPassword": "...", "newPassword": "..." }` → `204`
+- 현재 비밀번호가 틀리면 400, 새 비밀번호는 8자 이상이고 현재와 달라야 함
+
+### 프로필 사진
+- `POST /api/me/profile-image` (multipart, 필드명 `file`) → 바뀐 내 정보
+  - PNG / JPG / GIF / WEBP, 2MB 이하. 확장자가 아니라 **파일 내용(시그니처)** 으로 검사 → SVG·HTML 등 거부
+  - 저장 이름은 서버가 만든 무작위 이름. 이전 사진 파일은 삭제
+- `DELETE /api/me/profile-image` → 기본 아바타로
+- 이미지 주소: `GET /uploads/profile/{파일명}` (로그인 필요)
+
+## 친구
+
+요청 → 수락 방식. 변화가 생기면 상대에게 `/user/queue/friends` 로 실시간 알림 (아래 WebSocket 참고).
+회원 정보는 공통으로 `{ "id", "username", "nickname", "statusMessage", "profileImageUrl" }` (= MemberSummary)
+
+| Method | URL | 설명 |
+|---|---|---|
+| GET | `/api/members/search?username=` | 아이디로 회원 찾기 (**정확히 일치**만 → 회원 목록 노출 방지). 없으면 404 |
+| GET | `/api/friends` | 내 친구 목록 (닉네임 순) |
+| GET | `/api/friends/requests` | `{ "received": [...], "sent": [...] }` 대기 중 요청 (각 `{ requestId, member, createdAt }`) |
+| POST | `/api/friends/requests` | `{ "username": "bob" }` 친구 요청 → 204. 상대가 이미 나에게 요청했다면 바로 친구 |
+| POST | `/api/friends/requests/{requestId}/accept` | 받은 요청 수락 (받은 사람만, 아니면 403) |
+| DELETE | `/api/friends/requests/{requestId}` | 받은 요청 거절 / 보낸 요청 취소 (요청 당사자만) |
+| DELETE | `/api/friends/{friendId}` | 친구 삭제 |
+
+검색 응답: `{ "member": {...}, "relation": "NONE|FRIEND|SENT|RECEIVED|ME", "requestId": 12 }`
+요청 오류: 자기 자신 / 이미 친구 / 이미 보낸 요청 → 400, 없는 아이디 → 404
+
+## 채팅방
+
+방 종류 `type`
+- `GROUP`: 공개 채팅방. 모두에게 보이고, 만든 사람만 삭제
+- `DIRECT`: 친구와의 1:1 비공개 방. **두 참여자에게만** 보이고 읽고 쓸 수 있음. 두 참여자 누구나 삭제
+  - 참여자가 아니면 메시지/접속자/읽음/삭제 모두 **404** (방이 있는지조차 알 수 없게)
 
 ### 채팅방 목록
-`GET /api/rooms`
+`GET /api/rooms` — 공개 방 전부 + 내 1:1 방 (최신순)
 ```json
 [
-  { "id": 1, "name": "자유채팅", "ownerId": 3, "createdAt": "2026-12-21T19:00:00", "unreadCount": 2 }
+  { "id": 1, "name": "자유채팅", "type": "GROUP", "ownerId": 3, "partner": null,
+    "createdAt": "2026-12-21T19:00:00", "unreadCount": 2 },
+  { "id": 7, "name": "1:1", "type": "DIRECT", "ownerId": 3,
+    "partner": { "id": 5, "username": "minsu", "nickname": "민수", "statusMessage": null, "profileImageUrl": null },
+    "createdAt": "...", "unreadCount": 0 }
 ]
 ```
-최신순 정렬. `ownerId`는 방을 만든 회원 id.
-`unreadCount`는 **요청한 회원 기준** 안 읽은 메시지 수 (남이 보낸 것만, 내가 읽은 위치 이후). 방 생성 알림 등에서는 0.
+- `partner`: 1:1 방에서 **보는 사람 기준** 상대 회원 → 프론트는 이 닉네임을 방 이름으로 표시
+- `unreadCount`: 요청한 회원 기준 안 읽은 메시지 수 (남이 보낸 것만, 내가 읽은 위치 이후). 알림에 담긴 방은 0
+
+### 공개 채팅방 만들기
+`POST /api/rooms` 요청: `{ "name": "스터디" }` (1~30자) → `201` + 생성된 방
+→ 모두에게 `/topic/rooms` 로 `ROOM_CREATED`
+
+### 1:1 채팅방 열기
+`POST /api/rooms/direct` 요청: `{ "friendId": 5 }`
+- 새로 만들면 `201`, 이미 있으면 `200` + 그 방 (같은 두 사람 사이에는 방 하나)
+- 친구가 아니면 `403` (단, 이미 있는 방은 친구를 끊은 뒤에도 열림)
+- 새로 만든 경우 상대에게만 `/user/queue/rooms` 로 `ROOM_CREATED`
+
+### 채팅방 삭제
+`DELETE /api/rooms/{roomId}` → `204`
+- 공개 방: 만든 사람만 (아니면 403) / 1:1 방: 두 참여자 / 없거나 볼 수 없는 방: 404
+- 방의 메시지와 읽음 기록도 함께 삭제
+- 공개 방은 모두에게 `/topic/rooms`, 1:1 방은 두 참여자에게만 `/user/queue/rooms` 로 `ROOM_DELETED`
 
 ### 읽음 처리
 `PUT /api/rooms/{roomId}/read` 요청: `{ "messageId": 42 }` → `204`
 - 이 방에서 `messageId`까지 읽었다고 저장. 읽은 위치는 앞으로만 이동 (더 작은 id를 보내도 무시)
 - 프론트는 방에 들어갈 때와, 보고 있는 방에 새 메시지가 올 때(탭이 화면에 보일 때만) 호출
-
-### 채팅방 만들기
-`POST /api/rooms`
-요청: `{ "name": "스터디" }` (1~30자)
-응답: `201` + 생성된 방 (위와 같은 형태). 만든 사람은 로그인 정보로 정해짐.
-→ 접속 중인 모든 사용자에게 `ROOM_CREATED` 알림 (아래 WebSocket 참고)
-
-### 채팅방 삭제
-`DELETE /api/rooms/{roomId}` → 성공 시 `204`
-- 방을 만든 사람(`ownerId`)만 가능. 아니면 `403 { "message": "방을 만든 사람만 삭제할 수 있습니다" }`
-- 없는 방이면 `404`
-- 방의 메시지도 함께 삭제됨
-- 접속 중인 모든 사용자에게 `ROOM_DELETED` 알림 → 목록에서 제거, 그 방을 보던 사용자는 방이 닫힘
 
 ### 메시지 불러오기 (페이징)
 `GET /api/rooms/{roomId}/messages?before={messageId}&size={n}`
@@ -51,10 +103,11 @@
 응답은 항상 오래된 순으로 정렬된 배열
 ```json
 [
-  { "id": 10, "roomId": 1, "senderId": 3, "sender": "지후", "content": "안녕", "sentAt": "2026-12-21T19:01:00" }
+  { "id": 10, "roomId": 1, "senderId": 3, "sender": "지후", "senderProfileImageUrl": null,
+    "content": "안녕", "sentAt": "2026-12-21T19:01:00" }
 ]
 ```
-`senderId`는 보낸 회원 id, `sender`는 닉네임. 프론트는 `senderId`와 `/api/me`의 `id`를 비교해 "내 메시지"를 구분합니다.
+`senderId`는 보낸 회원 id, `sender`/`senderProfileImageUrl`은 조회 시점의 프로필. 프론트는 `senderId`와 `/api/me`의 `id`를 비교해 "내 메시지"를 구분합니다.
 
 ### 방 접속자
 `GET /api/rooms/{roomId}/online`
@@ -71,26 +124,36 @@
 
 | 방향 | 경로 | 내용 |
 |---|---|---|
-| SEND | `/app/chat.send` | 메시지 보내기 `{ "roomId": 1, "content": "안녕" }` (1~1000자) |
-| SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) |
-| SUBSCRIBE | `/topic/rooms` | 방 목록 변경 알림 (생성/삭제) + 새 메시지 알림 (안 읽은 수 갱신용) |
-| SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) |
+| SEND | `/app/chat.send` | 메시지 보내기 `{ "roomId": 1, "content": "안녕" }` (1~1000자, 1:1 방은 참여자만) |
+| SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) — 1:1 방은 참여자만 구독 가능 |
+| SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) — 1:1 방은 참여자만 |
+| SUBSCRIBE | `/topic/rooms` | 공개 방 생성/삭제 + 공개 방 새 메시지 알림 |
+| SUBSCRIBE | `/user/queue/rooms` | **나에게만**: 내 1:1 방 생성/삭제 + 1:1 방 새 메시지 알림 |
+| SUBSCRIBE | `/user/queue/friends` | **나에게만**: 친구 알림 |
 
-- `/topic/rooms/{roomId}` 를 구독하면 "입장", 구독 해제나 연결 끊김은 "퇴장"으로 집계
-- 접속자 알림은 위 REST와 같은 형태에 `event`(`JOIN`/`LEAVE`)와 `member`(입장/퇴장한 회원)가 채워짐
-  ```json
-  { "roomId": 1, "version": 8, "members": [ ... ], "event": "JOIN", "member": { "id": 5, "nickname": "민수" } }
-  ```
-- 내 입장으로 인한 알림도 놓치지 않도록 presence를 **먼저** 구독한 뒤 방 메시지를 구독
+서버가 막는 것 (위반 시 STOMP ERROR 프레임)
+- `SEND`는 `/app/**` 만 허용 → 브로커 경로(`/topic/...`)로 직접 보내 저장/권한 검사 없이 가짜 메시지를 뿌리는 것 차단
+- 참여자가 아닌 1:1 방의 `/topic/rooms/{id}`, `/topic/rooms/{id}/presence` 구독
+- `/queue/**` 직접 구독 (개인 알림은 `/user/queue/**` 로만)
 
+알림 형태
 - 메시지의 보낸 사람은 서버가 로그인 정보(Principal)로 정합니다. (요청에 sender를 넣어도 무시)
-- 방 목록 변경 알림 형태
+- 방 목록 알림 (`/topic/rooms`, `/user/queue/rooms` 공통)
   ```json
-  { "type": "ROOM_CREATED", "roomId": 5, "room": { "id": 5, "name": "스터디", "ownerId": 3, "createdAt": "..." } }
+  { "type": "ROOM_CREATED", "roomId": 5, "room": { ...방 목록 항목과 같은 형태... } }
   { "type": "ROOM_DELETED", "roomId": 5, "room": null }
   { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3 }
   ```
   `MESSAGE_CREATED`는 내용 없이 "어느 방에 누가 보냈는지"만 알려 줌 → 보고 있지 않은 방의 안 읽은 수를 1 올리는 데 사용
+- 친구 알림 (`/user/queue/friends`): `{ "type": "...", "member": { ...상대 MemberSummary... } }`
+  - `REQUEST_RECEIVED` 요청을 받음 / `REQUEST_ACCEPTED` 내 요청이 수락됨(또는 서로 요청)
+  - `REQUEST_REJECTED` 내 요청이 거절됨 / `REQUEST_CANCELED` 받은 요청이 취소됨 / `FRIEND_REMOVED` 친구가 나를 삭제
+- 접속자 알림은 위 REST와 같은 형태에 `event`(`JOIN`/`LEAVE`)와 `member`(입장/퇴장한 회원)가 채워짐
+  ```json
+  { "roomId": 1, "version": 8, "members": [ ... ], "event": "JOIN", "member": { "id": 5, "nickname": "민수" } }
+  ```
+- `/topic/rooms/{roomId}` 를 구독하면 "입장", 구독 해제나 연결 끊김은 "퇴장"으로 집계
+- 내 입장으로 인한 알림도 놓치지 않도록 presence를 **먼저** 구독한 뒤 방 메시지를 구독
 
 ## 백엔드 없이 화면만 보기
 `http://localhost:8888/?mock` 처럼 주소 뒤에 `?mock`을 붙이면 서버 호출 없이 가짜 데이터로 동작합니다.

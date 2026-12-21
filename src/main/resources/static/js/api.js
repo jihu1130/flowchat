@@ -5,12 +5,7 @@
 (function () {
   const MOCK = new URLSearchParams(location.search).has('mock');
 
-  async function request(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
+  async function handle(res, method, url) {
     if (!res.ok) {
       // 서버 오류 응답 { "message": "..." } 이 있으면 그 문구 사용
       const body = await res.json().catch(() => null);
@@ -21,17 +16,49 @@
     return res.status === 204 ? null : res.json();
   }
 
+  async function request(method, url, body) {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return handle(res, method, url);
+  }
+
   // ---------- 실제 서버 ----------
   const real = {
-    /** 로그인 사용자 { id, username, nickname }. 로그인 정보가 없으면 null */
+    // ----- 내 정보 / 프로필 -----
+    /** 로그인 사용자 { id, username, nickname, statusMessage, profileImageUrl }. 로그인 정보가 없으면 null */
     async getMe() {
       const res = await fetch('/api/me');
       if (res.status === 204 || !res.ok) return null;
       return res.json();
     },
+    updateProfile: (nickname, statusMessage) => request('PATCH', '/api/me/profile', { nickname, statusMessage }),
+    changePassword: (currentPassword, newPassword) => request('PUT', '/api/me/password', { currentPassword, newPassword }),
+    async uploadProfileImage(file) {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/me/profile-image', { method: 'POST', body: form });
+      return handle(res, 'POST', '/api/me/profile-image');
+    },
+    removeProfileImage: () => request('DELETE', '/api/me/profile-image'),
     logout: () => fetch('/logout', { method: 'POST' }).then(() => location.assign('/login?logout')),
+
+    // ----- 친구 -----
+    searchMember: (username) => request('GET', `/api/members/search?username=${encodeURIComponent(username)}`),
+    getFriends: () => request('GET', '/api/friends'),
+    getFriendRequests: () => request('GET', '/api/friends/requests'),
+    sendFriendRequest: (username) => request('POST', '/api/friends/requests', { username }),
+    acceptFriendRequest: (requestId) => request('POST', `/api/friends/requests/${requestId}/accept`),
+    declineFriendRequest: (requestId) => request('DELETE', `/api/friends/requests/${requestId}`),
+    removeFriend: (friendId) => request('DELETE', `/api/friends/${friendId}`),
+
+    // ----- 채팅방 -----
     getRooms: () => request('GET', '/api/rooms'),
     createRoom: (name) => request('POST', '/api/rooms', { name }),
+    /** 친구와의 1:1 방 열기 (있으면 기존 방) */
+    openDirect: (friendId) => request('POST', '/api/rooms/direct', { friendId }),
     deleteRoom: (roomId) => request('DELETE', `/api/rooms/${roomId}`),
     /** 메시지 한 페이지 (오래된 순). before: 이 id보다 이전, size: 개수 */
     getMessages(roomId, { before, size } = {}) {
@@ -41,10 +68,8 @@
       const qs = q.toString();
       return request('GET', `/api/rooms/${roomId}/messages${qs ? `?${qs}` : ''}`);
     },
-
     /** 이 방에서 messageId까지 읽음 처리 */
     markRead: (roomId, messageId) => request('PUT', `/api/rooms/${roomId}/read`, { messageId }),
-
     /** 방 접속자 { roomId, version, members:[{id,nickname}] } */
     getOnline: (roomId) => request('GET', `/api/rooms/${roomId}/online`),
 
@@ -59,21 +84,21 @@
         onStompError: (frame) => console.error('STOMP 오류', frame.headers.message),
       });
       client.activate();
+      const sub = (destination, cb) => {
+        const s = client.subscribe(destination, (frame) => cb(JSON.parse(frame.body)));
+        return () => s.unsubscribe();
+      };
       return {
-        subscribe(roomId, onMessage) {
-          const sub = client.subscribe(`/topic/rooms/${roomId}`, (frame) => onMessage(JSON.parse(frame.body)));
-          return () => sub.unsubscribe();
-        },
-        /** 방 목록 변경 알림 (ROOM_CREATED / ROOM_DELETED) */
-        subscribeRoomList(onEvent) {
-          const sub = client.subscribe('/topic/rooms', (frame) => onEvent(JSON.parse(frame.body)));
-          return () => sub.unsubscribe();
-        },
+        /** 방의 새 메시지 */
+        subscribe: (roomId, onMessage) => sub(`/topic/rooms/${roomId}`, onMessage),
+        /** 공개 방 생성/삭제, 공개 방 새 메시지 알림 */
+        subscribeRoomList: (onEvent) => sub('/topic/rooms', onEvent),
+        /** 나에게만 오는 방 알림 (1:1 방 생성/삭제, 1:1 방 새 메시지) */
+        subscribeMyRooms: (onEvent) => sub('/user/queue/rooms', onEvent),
+        /** 나에게만 오는 친구 알림 */
+        subscribeFriends: (onEvent) => sub('/user/queue/friends', onEvent),
         /** 방 접속자 변경 알림 (JOIN / LEAVE + 전체 목록) */
-        subscribePresence(roomId, onPresence) {
-          const sub = client.subscribe(`/topic/rooms/${roomId}/presence`, (frame) => onPresence(JSON.parse(frame.body)));
-          return () => sub.unsubscribe();
-        },
+        subscribePresence: (roomId, onPresence) => sub(`/topic/rooms/${roomId}/presence`, onPresence),
         send(message) {
           client.publish({ destination: '/app/chat.send', body: JSON.stringify(message) });
         },
@@ -89,16 +114,27 @@
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
   };
   let seq = 5000; // 새 메시지/방 id (샘플 데이터 id보다 커야 최신으로 정렬됨)
-  const MOCK_ME = -1; // mock에서 '나'로 취급하는 회원 id (내가 만든 방만 삭제 가능)
+  const MOCK_ME = -1; // mock에서 '나'로 취급하는 회원 id
+  const people = {
+    7: { id: 7, username: 'minsu', nickname: '민수', statusMessage: '스프링 공부 중', profileImageUrl: null },
+    8: { id: 8, username: 'seoyeon', nickname: '서연', statusMessage: null, profileImageUrl: null },
+    9: { id: 9, username: 'jiwoo', nickname: '지우', statusMessage: '여행 중 ✈️', profileImageUrl: null },
+  };
   const db = {
+    me: { id: MOCK_ME, username: 'me', nickname: '나', statusMessage: '목업 모드', profileImageUrl: null },
+    friends: [7],
+    received: [{ requestId: 31, member: people[8], createdAt: now() }],
+    sent: [],
     rooms: [
-      { id: 2, name: '스프링 스터디', ownerId: 7, createdAt: now(), unreadCount: 3 },
-      { id: 1, name: '자유채팅', ownerId: MOCK_ME, createdAt: now(), unreadCount: 0 },
+      { id: 3, name: '1:1', type: 'DIRECT', ownerId: 7, partner: people[7], createdAt: now(), unreadCount: 1 },
+      { id: 2, name: '스프링 스터디', type: 'GROUP', ownerId: 7, partner: null, createdAt: now(), unreadCount: 3 },
+      { id: 1, name: '자유채팅', type: 'GROUP', ownerId: MOCK_ME, partner: null, createdAt: now(), unreadCount: 0 },
     ],
     messages: [
-      { id: 1, roomId: 1, sender: '민수', content: '안녕하세요!', sentAt: '2026-12-20T21:10:00' },
-      { id: 2, roomId: 1, sender: '서연', content: '반가워요 👋', sentAt: '2026-12-21T09:02:00' },
-      { id: 3, roomId: 2, sender: '민수', content: 'WebSocket 설정 어떻게 하셨어요?', sentAt: now() },
+      { id: 1, roomId: 1, senderId: 7, sender: '민수', content: '안녕하세요!', sentAt: '2026-12-20T21:10:00' },
+      { id: 2, roomId: 1, senderId: 8, sender: '서연', content: '반가워요 👋', sentAt: '2026-12-21T09:02:00' },
+      { id: 3, roomId: 2, senderId: 7, sender: '민수', content: 'WebSocket 설정 어떻게 하셨어요?', sentAt: now() },
+      { id: 4, roomId: 3, senderId: 7, sender: '민수', content: '내일 스터디 몇 시예요?', sentAt: now() },
     ],
   };
   // 페이징 확인용: '자유채팅'에 이전 대화 120개 (id 1000~1119, 1분 간격)
@@ -118,21 +154,72 @@
   const listeners = {};
   const roomListListeners = new Set();
   const delay = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 150));
+  const fail = (message, status = 400) => Promise.reject(Object.assign(new Error(message), { status }));
 
   const mock = {
-    getMe: () => delay(null), // mock에서는 닉네임 입력창 사용
+    getMe: () => delay(db.me),
+    updateProfile: (nickname, statusMessage) => {
+      db.me.nickname = nickname;
+      db.me.statusMessage = statusMessage || null;
+      return delay(db.me);
+    },
+    changePassword: () => delay(null),
+    uploadProfileImage: (file) => {
+      db.me.profileImageUrl = URL.createObjectURL(file); // 브라우저 메모리의 미리보기 주소
+      return delay(db.me);
+    },
+    removeProfileImage: () => { db.me.profileImageUrl = null; return delay(db.me); },
     logout: () => location.reload(),
+
+    searchMember: (username) => {
+      if (username === db.me.username) return delay({ member: db.me, relation: 'ME', requestId: null });
+      const p = Object.values(people).find((x) => x.username === username);
+      if (!p) return fail('해당 아이디의 회원이 없습니다', 404);
+      const rec = db.received.find((r) => r.member.id === p.id);
+      const sent = db.sent.find((r) => r.member.id === p.id);
+      const relation = db.friends.includes(p.id) ? 'FRIEND' : rec ? 'RECEIVED' : sent ? 'SENT' : 'NONE';
+      return delay({ member: p, relation, requestId: rec?.requestId ?? sent?.requestId ?? null });
+    },
+    getFriends: () => delay(db.friends.map((id) => people[id])),
+    getFriendRequests: () => delay({ received: db.received, sent: db.sent }),
+    sendFriendRequest: (username) => {
+      const p = Object.values(people).find((x) => x.username === username);
+      if (!p) return fail('해당 아이디의 회원이 없습니다', 404);
+      db.sent.unshift({ requestId: ++seq, member: p, createdAt: now() });
+      return delay(null);
+    },
+    acceptFriendRequest: (requestId) => {
+      const r = db.received.find((x) => x.requestId === requestId);
+      db.received = db.received.filter((x) => x.requestId !== requestId);
+      if (r) db.friends.push(r.member.id);
+      return delay(null);
+    },
+    declineFriendRequest: (requestId) => {
+      db.received = db.received.filter((x) => x.requestId !== requestId);
+      db.sent = db.sent.filter((x) => x.requestId !== requestId);
+      return delay(null);
+    },
+    removeFriend: (friendId) => { db.friends = db.friends.filter((id) => id !== friendId); return delay(null); },
+
     getRooms: () => delay(db.rooms),
     createRoom: (name) => {
-      const room = { id: ++seq, name, ownerId: MOCK_ME, createdAt: now() };
+      const room = { id: ++seq, name, type: 'GROUP', ownerId: MOCK_ME, partner: null, createdAt: now(), unreadCount: 0 };
       db.rooms.unshift(room);
       setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_CREATED', roomId: room.id, room: structuredClone(room) })), 100);
       return delay(room);
     },
+    openDirect: (friendId) => {
+      let room = db.rooms.find((r) => r.type === 'DIRECT' && r.partner?.id === friendId);
+      if (!room) {
+        room = { id: ++seq, name: '1:1', type: 'DIRECT', ownerId: MOCK_ME, partner: people[friendId], createdAt: now(), unreadCount: 0 };
+        db.rooms.unshift(room);
+      }
+      return delay(room);
+    },
     deleteRoom: (roomId) => {
       const room = db.rooms.find((r) => r.id === roomId);
-      if (!room) return Promise.reject(Object.assign(new Error('채팅방을 찾을 수 없습니다'), { status: 404 }));
-      if (room.ownerId !== MOCK_ME) return Promise.reject(Object.assign(new Error('방을 만든 사람만 삭제할 수 있습니다'), { status: 403 }));
+      if (!room) return fail('채팅방을 찾을 수 없습니다', 404);
+      if (room.type === 'GROUP' && room.ownerId !== MOCK_ME) return fail('방을 만든 사람만 삭제할 수 있습니다', 403);
       db.rooms = db.rooms.filter((r) => r.id !== roomId);
       db.messages = db.messages.filter((m) => m.roomId !== roomId);
       setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_DELETED', roomId, room: null })), 100);
@@ -145,7 +232,7 @@
     },
     getOnline: (roomId) => delay({
       roomId, version: 1,
-      members: [{ id: MOCK_ME, nickname: '나(mock)' }, { id: 7, nickname: '민수' }],
+      members: [{ id: MOCK_ME, nickname: db.me.nickname }, { id: 7, nickname: '민수' }],
     }),
     getMessages(roomId, { before, size = 50 } = {}) {
       const all = db.messages.filter((m) => m.roomId === roomId && (before == null || m.id < before));
@@ -162,11 +249,14 @@
           roomListListeners.add(onEvent);
           return () => roomListListeners.delete(onEvent);
         },
-        subscribePresence() {
-          return () => {}; // mock: 접속자 변화 없음
-        },
+        subscribeMyRooms: () => () => {},
+        subscribeFriends: () => () => {},
+        subscribePresence: () => () => {}, // mock: 접속자 변화 없음
         send(message) {
-          const saved = { ...message, id: ++seq, sentAt: now() };
+          const saved = {
+            ...message, id: ++seq, senderId: MOCK_ME, sender: db.me.nickname,
+            senderProfileImageUrl: db.me.profileImageUrl, sentAt: now(),
+          };
           db.messages.push(saved);
           setTimeout(() => (listeners[message.roomId] || []).forEach((fn) => fn(structuredClone(saved))), 200);
         },
@@ -177,5 +267,4 @@
 
   window.ChatApi = MOCK ? mock : real;
   window.ChatApi.isMock = MOCK;
-  window.ChatApi.mockMeId = MOCK_ME;
 })();

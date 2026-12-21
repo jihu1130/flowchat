@@ -30,6 +30,14 @@ public class Member {
     @Column(nullable = false, length = 20)
     private String nickname;
 
+    /** 한 줄 소개 (없을 수 있음) */
+    @Column(length = 60)
+    private String statusMessage;
+
+    /** 프로필 사진 저장 파일명 (업로드 폴더 기준, 없으면 null → 이름 첫 글자 아바타) */
+    @Column(length = 100)
+    private String profileImage;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -43,5 +51,24 @@ public class Member {
     /** password는 반드시 PasswordEncoder로 암호화한 값을 넘길 것 */
     public static Member create(String username, String encodedPassword, String nickname) {
         return new Member(username, encodedPassword, nickname);
+    }
+
+    public void updateProfile(String nickname, String statusMessage) {
+        this.nickname = nickname;
+        this.statusMessage = (statusMessage == null || statusMessage.isBlank()) ? null : statusMessage;
+    }
+
+    /** encodedPassword는 반드시 PasswordEncoder로 암호화한 값 */
+    public void changePassword(String encodedPassword) {
+        this.password = encodedPassword;
+    }
+
+    public void changeProfileImage(String fileName) {
+        this.profileImage = fileName;
+    }
+
+    /** 프론트에서 쓰는 이미지 주소 (없으면 null) */
+    public String getProfileImageUrl() {
+        return profileImage == null ? null : "/uploads/profile/" + profileImage;
     }
 }
