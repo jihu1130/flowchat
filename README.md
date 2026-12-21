@@ -12,6 +12,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **1:1 비공개 채팅** — 친구와 두 사람만 보는 방. 참여자가 아니면 REST·WebSocket 모두 차단
 - **공개 채팅방** — 목록 조회(최신순), 생성, 삭제(방을 만든 사람만 가능)
 - **실시간 채팅** — WebSocket(STOMP)으로 메시지 송수신, 대화 내용 DB 저장
+- **메시지 수정·삭제** — 내 메시지만, 다른 사람 화면에도 실시간 반영 ("수정됨" / "삭제된 메시지입니다")
 - **방 목록 실시간 갱신** — 다른 사람이 방을 만들거나 지우면 새로고침 없이 반영, 보던 방이 삭제되면 바로 닫힘
 - **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
 - **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
@@ -116,6 +117,7 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | POST | `/api/rooms/direct` | 친구와 1:1 방 열기 |
 | DELETE | `/api/rooms/{roomId}` | 채팅방 삭제 (공개 방: 방장, 1:1 방: 참여자) |
 | GET | `/api/rooms/{roomId}/messages?before=&size=` | 메시지 조회 (페이징) |
+| PATCH / DELETE | `/api/rooms/{roomId}/messages/{messageId}` | 내 메시지 수정 / 삭제 |
 | PUT | `/api/rooms/{roomId}/read` | 읽음 처리 |
 | GET | `/api/rooms/{roomId}/online` | 방 접속자 |
 | STOMP SEND | `/app/chat.send` | 메시지 보내기 |

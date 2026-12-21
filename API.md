@@ -108,6 +108,15 @@
 ]
 ```
 `senderId`는 보낸 회원 id, `sender`/`senderProfileImageUrl`은 조회 시점의 프로필. 프론트는 `senderId`와 `/api/me`의 `id`를 비교해 "내 메시지"를 구분합니다.
+각 메시지에는 `editedAt`(수정한 적 있으면 시각, 없으면 null)과 `deleted`(삭제됨이면 true, 이때 `content`는 `""`)도 들어 있습니다.
+
+### 메시지 수정 / 삭제 (내가 보낸 메시지만)
+- `PATCH /api/rooms/{roomId}/messages/{messageId}` 요청: `{ "content": "고친 내용" }` → 바뀐 메시지
+  - 1~1000자, 앞뒤 공백 제거. 삭제된 메시지는 수정 불가 (400)
+- `DELETE /api/rooms/{roomId}/messages/{messageId}` → 삭제된 메시지 (`deleted: true`, `content: ""`)
+  - 메시지 자리는 남고 내용만 지움 (서버에도 원래 내용을 남기지 않음). 안 읽은 수에서 빠짐
+- 남의 메시지면 403, 없는 메시지·다른 방의 메시지·볼 수 없는 1:1 방이면 404
+- 성공하면 그 방의 `/topic/rooms/{roomId}` 구독자에게 `MESSAGE_UPDATED` / `MESSAGE_DELETED` 알림
 
 ### 방 접속자
 `GET /api/rooms/{roomId}/online`
@@ -125,7 +134,7 @@
 | 방향 | 경로 | 내용 |
 |---|---|---|
 | SEND | `/app/chat.send` | 메시지 보내기 `{ "roomId": 1, "content": "안녕" }` (1~1000자, 1:1 방은 참여자만) |
-| SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) — 1:1 방은 참여자만 구독 가능 |
+| SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) + 수정/삭제 알림 — 1:1 방은 참여자만 구독 가능 |
 | SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) — 1:1 방은 참여자만 |
 | SUBSCRIBE | `/topic/rooms` | 공개 방 생성/삭제 + 공개 방 새 메시지 알림 |
 | SUBSCRIBE | `/user/queue/rooms` | **나에게만**: 내 1:1 방 생성/삭제 + 1:1 방 새 메시지 알림 |
@@ -138,6 +147,11 @@
 
 알림 형태
 - 메시지의 보낸 사람은 서버가 로그인 정보(Principal)로 정합니다. (요청에 sender를 넣어도 무시)
+- 방 메시지 경로(`/topic/rooms/{roomId}`): 새 메시지는 메시지 객체 그대로(`type` 없음), 수정/삭제는 `type`이 붙은 알림
+  ```json
+  { "type": "MESSAGE_UPDATED", "message": { ...바뀐 메시지... } }
+  { "type": "MESSAGE_DELETED", "message": { ..."deleted": true, "content": ""... } }
+  ```
 - 방 목록 알림 (`/topic/rooms`, `/user/queue/rooms` 공통)
   ```json
   { "type": "ROOM_CREATED", "roomId": 5, "room": { ...방 목록 항목과 같은 형태... } }

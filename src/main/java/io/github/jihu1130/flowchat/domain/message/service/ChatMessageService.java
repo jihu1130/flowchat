@@ -11,6 +11,7 @@ import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,13 +67,7 @@ public class ChatMessageService {
     /** 메시지 저장 후 브로드캐스트할 응답 반환. username은 로그인 정보에서 꺼낸 값 */
     @Transactional
     public MessageResponse send(String username, ChatSendRequest request) {
-        String content = request.content() == null ? "" : request.content().trim();
-        if (content.isEmpty()) {
-            throw new IllegalArgumentException("빈 메시지는 보낼 수 없습니다");
-        }
-        if (content.length() > MAX_LENGTH) {
-            throw new IllegalArgumentException("메시지는 " + MAX_LENGTH + "자 이하여야 합니다");
-        }
+        String content = validContent(request.content());
 
         ChatRoom room = chatRoomRepository.findById(request.roomId())
                 .orElseThrow(() -> new NoSuchElementException("채팅방을 찾을 수 없습니다: " + request.roomId()));
@@ -81,5 +76,51 @@ public class ChatMessageService {
 
         ChatMessage saved = chatMessageRepository.save(ChatMessage.create(room, sender, content));
         return MessageResponse.from(saved);
+    }
+
+    /**
+     * 내 메시지 수정.
+     * @throws NoSuchElementException 없는 메시지 / 다른 방의 메시지 (404)
+     * @throws AccessDeniedException  내가 보낸 메시지가 아님 (403)
+     * @throws IllegalArgumentException 빈 내용, 1000자 초과, 삭제된 메시지 (400)
+     */
+    @Transactional
+    public MessageResponse edit(String username, Long roomId, Long messageId, String newContent) {
+        ChatMessage message = findMine(username, roomId, messageId);
+        message.edit(validContent(newContent));
+        return MessageResponse.from(message);
+    }
+
+    /** 내 메시지 삭제 (이미 삭제된 메시지면 그대로 반환) */
+    @Transactional
+    public MessageResponse delete(String username, Long roomId, Long messageId) {
+        ChatMessage message = findMine(username, roomId, messageId);
+        if (!message.isDeleted()) {
+            message.delete();
+        }
+        return MessageResponse.from(message);
+    }
+
+    private ChatMessage findMine(String username, Long roomId, Long messageId) {
+        Member me = memberRepository.findByUsername(username)
+                .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
+        ChatMessage message = chatMessageRepository.findById(messageId)
+                .filter(m -> m.getRoom().getId().equals(roomId)) // 주소의 방과 메시지의 방이 같아야 함
+                .orElseThrow(() -> new NoSuchElementException("메시지를 찾을 수 없습니다: " + messageId));
+        if (!message.isSentBy(me.getId())) {
+            throw new AccessDeniedException("내가 보낸 메시지만 수정·삭제할 수 있습니다");
+        }
+        return message;
+    }
+
+    private static String validContent(String raw) {
+        String content = raw == null ? "" : raw.trim();
+        if (content.isEmpty()) {
+            throw new IllegalArgumentException("빈 메시지는 보낼 수 없습니다");
+        }
+        if (content.length() > MAX_LENGTH) {
+            throw new IllegalArgumentException("메시지는 " + MAX_LENGTH + "자 이하여야 합니다");
+        }
+        return content;
     }
 }

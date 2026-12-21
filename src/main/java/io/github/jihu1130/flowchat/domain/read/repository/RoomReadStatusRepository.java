@@ -27,6 +27,7 @@ public interface RoomReadStatusRepository extends JpaRepository<RoomReadStatus, 
             left join room.memberB mb
             left join RoomReadStatus r on r.room = m.room and r.member.id = :memberId
             where m.sender.id <> :memberId
+              and m.deleted = false
               and m.id > coalesce(r.lastReadMessageId, 0)
               and (room.type = io.github.jihu1130.flowchat.domain.room.entity.ChatRoom.Type.GROUP
                    or ma.id = :memberId or mb.id = :memberId)

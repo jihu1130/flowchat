@@ -68,6 +68,9 @@
       const qs = q.toString();
       return request('GET', `/api/rooms/${roomId}/messages${qs ? `?${qs}` : ''}`);
     },
+    /** 내 메시지 수정 / 삭제 → 바뀐 메시지 */
+    editMessage: (roomId, messageId, content) => request('PATCH', `/api/rooms/${roomId}/messages/${messageId}`, { content }),
+    deleteMessage: (roomId, messageId) => request('DELETE', `/api/rooms/${roomId}/messages/${messageId}`),
     /** 이 방에서 messageId까지 읽음 처리 */
     markRead: (roomId, messageId) => request('PUT', `/api/rooms/${roomId}/read`, { messageId }),
     /** 방 접속자 { roomId, version, members:[{id,nickname}] } */
@@ -156,6 +159,16 @@
   const delay = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 150));
   const fail = (message, status = 400) => Promise.reject(Object.assign(new Error(message), { status }));
 
+  /** mock: 내 메시지만 바꾸고, 방 구독자에게 수정/삭제 알림 */
+  function mockChangeMessage(roomId, messageId, change, type) {
+    const m = db.messages.find((x) => x.id === messageId && x.roomId === roomId);
+    if (!m) return fail('메시지를 찾을 수 없습니다', 404);
+    if (m.senderId !== MOCK_ME) return fail('내가 보낸 메시지만 수정·삭제할 수 있습니다', 403);
+    change(m);
+    setTimeout(() => (listeners[roomId] || []).forEach((fn) => fn({ type, message: structuredClone(m) })), 100);
+    return delay(m);
+  }
+
   const mock = {
     getMe: () => delay(db.me),
     updateProfile: (nickname, statusMessage) => {
@@ -225,6 +238,14 @@
       setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_DELETED', roomId, room: null })), 100);
       return delay(null);
     },
+    editMessage: (roomId, messageId, content) => mockChangeMessage(roomId, messageId, (m) => {
+      m.content = content.trim();
+      m.editedAt = now();
+    }, 'MESSAGE_UPDATED'),
+    deleteMessage: (roomId, messageId) => mockChangeMessage(roomId, messageId, (m) => {
+      m.deleted = true;
+      m.content = '';
+    }, 'MESSAGE_DELETED'),
     markRead: (roomId) => {
       const room = db.rooms.find((r) => r.id === roomId);
       if (room) room.unreadCount = 0;

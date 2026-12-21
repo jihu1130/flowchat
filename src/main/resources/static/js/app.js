@@ -601,19 +601,92 @@
       s.textContent = m.sender;
       body.append(s);
     }
+    body.append(buildRow(m));
+    wrap.append(body);
+    wrap.dataset.id = m.id;
+    els.messages.append(wrap);
+    state.lastSender = senderKey(m);
+  }
+
+  /** 말풍선 + 시간(수정됨) + 내 메시지 수정/삭제 버튼 한 줄 */
+  function buildRow(m) {
     const row = document.createElement('div');
     row.className = 'row';
     const bubble = document.createElement('div');
-    bubble.className = 'bubble';
-    bubble.textContent = m.content; // textContent로 XSS 방지
+    bubble.className = 'bubble' + (m.deleted ? ' deleted' : '');
+    bubble.textContent = m.deleted ? '삭제된 메시지입니다' : m.content; // textContent로 XSS 방지
     const time = document.createElement('span');
     time.className = 'time';
-    time.textContent = fmtTime(m.sentAt);
+    time.textContent = fmtTime(m.sentAt) + (m.editedAt && !m.deleted ? ' · 수정됨' : '');
+    if (m.editedAt && !m.deleted) time.title = `수정: ${fmtDate(m.editedAt)} ${fmtTime(m.editedAt)}`;
     row.append(bubble, time);
-    body.append(row);
-    wrap.append(body);
-    els.messages.append(wrap);
-    state.lastSender = senderKey(m);
+
+    if (isMine(m) && !m.deleted && state.me) {
+      const actions = document.createElement('span');
+      actions.className = 'msg-actions';
+      const edit = button('수정', 'msg-action', () => startEdit(m));
+      const del = button('삭제', 'msg-action danger', () => deleteMessage(m));
+      edit.setAttribute('aria-label', '메시지 수정');
+      del.setAttribute('aria-label', '메시지 삭제');
+      actions.append(edit, del);
+      row.append(actions);
+    }
+    return row;
+  }
+
+  const messageEl = (id) => els.messages.querySelector(`.msg[data-id="${id}"]`);
+
+  /** 수정/삭제 결과 반영 (내가 한 것 + 다른 사람의 실시간 알림 모두) */
+  function applyMessageChange(m) {
+    const i = state.messages.findIndex((x) => x.id === m.id);
+    if (i < 0) return; // 화면에 없는(아직 안 불러온) 메시지
+    state.messages[i] = m;
+    const el = messageEl(m.id);
+    el?.querySelector('.row, .edit-box')?.replaceWith(buildRow(m));
+  }
+
+  /** 말풍선 자리에서 바로 수정 (Enter 저장, Shift+Enter 줄바꿈, Esc 취소) */
+  function startEdit(m) {
+    const el = messageEl(m.id);
+    const row = el?.querySelector('.row');
+    if (!row) return;
+    const box = document.createElement('div');
+    box.className = 'edit-box';
+    const input = document.createElement('textarea');
+    input.value = m.content;
+    input.maxLength = 1000;
+    input.rows = Math.min(6, m.content.split('\n').length + 1);
+    const cancel = () => box.replaceWith(buildRow(state.messages.find((x) => x.id === m.id) || m));
+    const save = async () => {
+      const content = input.value.trim();
+      if (!content) { showToast('빈 메시지로는 수정할 수 없어요'); return; }
+      if (content === m.content) { cancel(); return; }
+      try {
+        applyMessageChange(await api.editMessage(m.roomId, m.id, content));
+      } catch (err) {
+        showToast(err.message || '메시지를 수정하지 못했어요');
+      }
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); }
+      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+    });
+    const btns = document.createElement('div');
+    btns.className = 'edit-buttons';
+    btns.append(button('취소', 'btn-sm ghost', cancel), button('저장', 'btn-sm primary', save));
+    box.append(input, btns);
+    row.replaceWith(box);
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  async function deleteMessage(m) {
+    if (!confirm('이 메시지를 삭제할까요?\n모든 사람에게 "삭제된 메시지입니다"로 보여요.')) return;
+    try {
+      applyMessageChange(await api.deleteMessage(m.roomId, m.id));
+    } catch (err) {
+      showToast(err.message || '메시지를 삭제하지 못했어요');
+    }
   }
 
   const scrollToBottom = () => { els.messages.scrollTop = els.messages.scrollHeight; };
@@ -787,6 +860,11 @@
       // 접속자 알림을 먼저 구독해야, 내가 방 메시지를 구독하며 생기는 변화도 놓치지 않음
       state.unsubscribePresence = state.socket.subscribePresence(room.id, applyPresence);
       state.unsubscribe = state.socket.subscribe(room.id, (m) => {
+        // 수정/삭제 알림 (새 메시지에는 type이 없음)
+        if (m.type === 'MESSAGE_UPDATED' || m.type === 'MESSAGE_DELETED') {
+          applyMessageChange(m.message);
+          return;
+        }
         if (state.messages.some((x) => x.id === m.id)) return; // 이미 있는 메시지
         const nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
         state.messages.push(m);

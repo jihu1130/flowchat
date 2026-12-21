@@ -39,6 +39,13 @@ public class ChatMessage {
     @Column(nullable = false, updatable = false)
     private LocalDateTime sentAt;
 
+    /** 마지막으로 수정한 시각 (수정한 적 없으면 null) */
+    private LocalDateTime editedAt;
+
+    /** 삭제 여부. 삭제해도 행은 남겨 대화 흐름을 유지하고, 내용은 지움 (기존 데이터는 false) */
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean deleted = false;
+
     private ChatMessage(ChatRoom room, Member sender, String content) {
         this.room = room;
         this.sender = sender;
@@ -47,5 +54,23 @@ public class ChatMessage {
 
     public static ChatMessage create(ChatRoom room, Member sender, String content) {
         return new ChatMessage(room, sender, content);
+    }
+
+    public boolean isSentBy(Long memberId) {
+        return sender.getId().equals(memberId);
+    }
+
+    public void edit(String newContent) {
+        if (deleted) {
+            throw new IllegalArgumentException("삭제된 메시지는 수정할 수 없습니다");
+        }
+        this.content = newContent;
+        this.editedAt = LocalDateTime.now();
+    }
+
+    /** 내용을 지우고 삭제 표시 (원래 내용은 서버에도 남기지 않음) */
+    public void delete() {
+        this.deleted = true;
+        this.content = "";
     }
 }
