@@ -3,6 +3,8 @@ package io.github.jihu1130.flowchat.domain.room.service;
 import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.message.repository.ChatMessageRepository;
+import io.github.jihu1130.flowchat.domain.read.repository.RoomReadStatusRepository;
+import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomResponse;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
@@ -13,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 
 @Service
@@ -23,10 +26,21 @@ public class ChatRoomService {
     private final ChatRoomRepository chatRoomRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final MemberRepository memberRepository;
+    private final RoomReadStatusRepository readStatusRepository;
+    private final ReadStatusService readStatusService;
 
+    /** 방 목록 (안 읽은 수 없이) */
     public List<RoomResponse> findAll() {
         return chatRoomRepository.findAllByOrderByCreatedAtDesc().stream()
-                .map(RoomResponse::from)
+                .map(room -> RoomResponse.from(room))
+                .toList();
+    }
+
+    /** 방 목록 + 이 회원 기준 방별 안 읽은 메시지 수 */
+    public List<RoomResponse> findAll(String username) {
+        Map<Long, Long> unread = readStatusService.unreadCounts(username);
+        return chatRoomRepository.findAllByOrderByCreatedAtDesc().stream()
+                .map(room -> RoomResponse.from(room, unread.getOrDefault(room.getId(), 0L)))
                 .toList();
     }
 
@@ -54,6 +68,7 @@ public class ChatRoomService {
 
         // 메시지가 방을 참조(외래키)하므로 메시지를 먼저 지워야 함
         chatMessageRepository.deleteAllByRoomId(roomId);
+        readStatusRepository.deleteAllByRoomId(roomId);
         chatRoomRepository.deleteById(roomId);
     }
 

@@ -12,10 +12,16 @@
 `GET /api/rooms`
 ```json
 [
-  { "id": 1, "name": "자유채팅", "ownerId": 3, "createdAt": "2026-12-21T19:00:00" }
+  { "id": 1, "name": "자유채팅", "ownerId": 3, "createdAt": "2026-12-21T19:00:00", "unreadCount": 2 }
 ]
 ```
 최신순 정렬. `ownerId`는 방을 만든 회원 id.
+`unreadCount`는 **요청한 회원 기준** 안 읽은 메시지 수 (남이 보낸 것만, 내가 읽은 위치 이후). 방 생성 알림 등에서는 0.
+
+### 읽음 처리
+`PUT /api/rooms/{roomId}/read` 요청: `{ "messageId": 42 }` → `204`
+- 이 방에서 `messageId`까지 읽었다고 저장. 읽은 위치는 앞으로만 이동 (더 작은 id를 보내도 무시)
+- 프론트는 방에 들어갈 때와, 보고 있는 방에 새 메시지가 올 때(탭이 화면에 보일 때만) 호출
 
 ### 채팅방 만들기
 `POST /api/rooms`
@@ -67,7 +73,7 @@
 |---|---|---|
 | SEND | `/app/chat.send` | 메시지 보내기 `{ "roomId": 1, "content": "안녕" }` (1~1000자) |
 | SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) |
-| SUBSCRIBE | `/topic/rooms` | 방 목록 변경 알림 (생성/삭제) |
+| SUBSCRIBE | `/topic/rooms` | 방 목록 변경 알림 (생성/삭제) + 새 메시지 알림 (안 읽은 수 갱신용) |
 | SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) |
 
 - `/topic/rooms/{roomId}` 를 구독하면 "입장", 구독 해제나 연결 끊김은 "퇴장"으로 집계
@@ -82,7 +88,9 @@
   ```json
   { "type": "ROOM_CREATED", "roomId": 5, "room": { "id": 5, "name": "스터디", "ownerId": 3, "createdAt": "..." } }
   { "type": "ROOM_DELETED", "roomId": 5, "room": null }
+  { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3 }
   ```
+  `MESSAGE_CREATED`는 내용 없이 "어느 방에 누가 보냈는지"만 알려 줌 → 보고 있지 않은 방의 안 읽은 수를 1 올리는 데 사용
 
 ## 백엔드 없이 화면만 보기
 `http://localhost:8888/?mock` 처럼 주소 뒤에 `?mock`을 붙이면 서버 호출 없이 가짜 데이터로 동작합니다.

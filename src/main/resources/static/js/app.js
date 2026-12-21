@@ -70,7 +70,16 @@
   els.changeNick.addEventListener('click', askNickname);
 
   // ---------- 채팅방 목록 ----------
+  /** 브라우저 탭 제목에 전체 안 읽은 수: "(3) FlowChat" */
+  function updateTitle() {
+    const total = state.rooms
+      .filter((r) => r.id !== state.currentRoom?.id)
+      .reduce((sum, r) => sum + (r.unreadCount || 0), 0);
+    document.title = total > 0 ? `(${total > 99 ? '99+' : total}) FlowChat` : 'FlowChat';
+  }
+
   function renderRooms() {
+    updateTitle();
     els.roomList.innerHTML = '';
     if (state.rooms.length === 0) {
       const li = document.createElement('li');
@@ -90,6 +99,17 @@
       name.className = 'room-name';
       name.textContent = room.name;
       li.append(avatar, name);
+
+      // 안 읽은 메시지 수 (지금 보고 있는 방은 표시 안 함)
+      const unread = state.currentRoom?.id === room.id ? 0 : (room.unreadCount || 0);
+      if (unread > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'unread-badge';
+        badge.textContent = unread > 99 ? '99+' : String(unread);
+        badge.setAttribute('aria-label', `안 읽은 메시지 ${unread}개`);
+        li.append(badge);
+        li.classList.add('has-unread');
+      }
 
       // 내가 만든 방에만 삭제 버튼
       if (isMyRoom(room)) {
@@ -133,9 +153,17 @@
     renderRooms();
   }
 
-  /** /topic/rooms 알림 처리: 다른 사람이 만들거나 지운 방을 실시간 반영 */
+  /** /topic/rooms 알림 처리: 방 생성/삭제, 다른 방의 새 메시지(안 읽은 수) 실시간 반영 */
   function onRoomListEvent(e) {
-    if (e.type === 'ROOM_CREATED') {
+    if (e.type === 'MESSAGE_CREATED') {
+      // 보고 있는 방은 방 메시지 구독에서 읽음 처리, 내가 보낸 건 세지 않음
+      if (e.roomId === state.currentRoom?.id || e.senderId === state.myId) return;
+      const room = state.rooms.find((r) => r.id === e.roomId);
+      if (room) {
+        room.unreadCount = (room.unreadCount || 0) + 1;
+        renderRooms();
+      }
+    } else if (e.type === 'ROOM_CREATED') {
       addRoom(e.room);
     } else if (e.type === 'ROOM_DELETED') {
       const room = state.rooms.find((r) => r.id === e.roomId);
@@ -165,9 +193,54 @@
     els.app.classList.remove('in-room');
   }
 
+  // ---------- 읽음 처리 ----------
+  // 한 번에 하나씩만 서버에 보내고, 그사이 더 읽은 게 있으면 끝난 뒤 최신 id로 한 번 더 보냄
+  let readInFlight = false;
+  let pendingRead = null; // { roomId, messageId }
+
+  function markRead(roomId, messageId) {
+    if (state.myId == null && !api.isMock) return; // 로그인 정보 없으면(skip-login) 저장 안 함
+    if (messageId == null) return;
+    if (!pendingRead || pendingRead.roomId !== roomId || messageId > pendingRead.messageId) {
+      pendingRead = { roomId, messageId };
+    }
+    flushRead();
+  }
+
+  async function flushRead() {
+    if (readInFlight || !pendingRead) return;
+    const { roomId, messageId } = pendingRead;
+    pendingRead = null;
+    readInFlight = true;
+    try {
+      await api.markRead(roomId, messageId);
+    } catch (err) {
+      console.error('읽음 처리 실패', err); // 다음 메시지 때 다시 저장되므로 화면엔 알리지 않음
+    } finally {
+      readInFlight = false;
+      flushRead();
+    }
+  }
+
+  /** 지금 보고 있는 방의 마지막 메시지까지 읽음 (탭이 화면에 보일 때만) */
+  function markCurrentRoomRead() {
+    const room = state.currentRoom;
+    const last = state.messages[state.messages.length - 1];
+    if (!room || !last || document.hidden) return;
+    markRead(room.id, last.id);
+  }
+
+  // 다른 탭을 보다가 돌아오면 그동안 온 메시지 읽음 처리
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) markCurrentRoomRead();
+  });
+
   async function loadRooms() {
     try {
       state.rooms = await api.getRooms();
+      // 보고 있는 방은 읽은 것으로 표시 (서버 반영이 늦어도 배지가 뜨지 않게)
+      const current = state.rooms.find((r) => r.id === state.currentRoom?.id);
+      if (current) current.unreadCount = 0;
       renderRooms();
     } catch (err) {
       console.error(err);
@@ -384,6 +457,8 @@
     els.roomTitle.textContent = room.name;
     els.msgForm.hidden = false;
     els.app.classList.add('in-room');
+    const listed = state.rooms.find((r) => r.id === room.id);
+    if (listed) listed.unreadCount = 0; // 들어왔으니 배지 제거
     renderRooms();
 
     els.messages.innerHTML = '<div class="empty">불러오는 중…</div>';
@@ -395,6 +470,7 @@
       renderMessages();
       scrollToBottom();
       fillViewportIfNeeded();
+      markCurrentRoomRead(); // 최신 메시지까지 읽음 저장
     } catch (err) {
       console.error(err);
       els.messages.innerHTML = '<div class="empty">메시지를 불러오지 못했어요</div>';
@@ -410,6 +486,7 @@
         if (state.messages.length === 1) renderMessages(); // 첫 메시지: 빈 안내 문구 대신 목록 그리기
         else appendMessage(m);
         if (nearBottom || isMine(m)) scrollToBottom();
+        markCurrentRoomRead(); // 보고 있는 방에 온 메시지는 바로 읽음
       });
     }
     // 현재 접속자 목록 (그사이 온 알림이 더 최신이면 version 비교로 무시됨)

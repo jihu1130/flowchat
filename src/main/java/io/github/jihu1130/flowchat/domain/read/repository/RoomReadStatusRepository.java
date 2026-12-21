@@ -1,0 +1,35 @@
+package io.github.jihu1130.flowchat.domain.read.repository;
+
+import io.github.jihu1130.flowchat.domain.read.entity.RoomReadStatus;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface RoomReadStatusRepository extends JpaRepository<RoomReadStatus, Long> {
+
+    Optional<RoomReadStatus> findByMemberIdAndRoomId(Long memberId, Long roomId);
+
+    /**
+     * 회원의 방별 안 읽은 메시지 수 (쿼리 1번).
+     * 남이 보낸 메시지 중 내가 읽은 위치(없으면 0)보다 뒤에 있는 것만 셈.
+     * 결과: [roomId, count] 목록 (안 읽은 게 없는 방은 빠짐)
+     */
+    @Query("""
+            select m.room.id, count(m)
+            from ChatMessage m
+            left join RoomReadStatus r on r.room = m.room and r.member.id = :memberId
+            where m.sender.id <> :memberId
+              and m.id > coalesce(r.lastReadMessageId, 0)
+            group by m.room.id
+            """)
+    List<Object[]> countUnreadByRoom(@Param("memberId") Long memberId);
+
+    /** 방 삭제 시 그 방의 읽음 기록 삭제 */
+    @Modifying(clearAutomatically = true)
+    @Query("delete from RoomReadStatus r where r.room.id = :roomId")
+    int deleteAllByRoomId(@Param("roomId") Long roomId);
+}

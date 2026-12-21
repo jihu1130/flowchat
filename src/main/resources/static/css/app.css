@@ -63,6 +63,13 @@ input, textarea { font: inherit; color: inherit; }
   display: grid; place-items: center; font-weight: 700; color: #fff; font-size: 14px;
 }
 .room-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.unread-badge {
+  flex-shrink: 0;
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: #e03131; color: #fff; font-size: 11px; font-weight: 700;
+  display: grid; place-items: center; line-height: 1;
+}
+.room-list li.has-unread .room-name { font-weight: 700; }
 .room-delete {
   margin-left: auto; flex-shrink: 0;
   width: 26px; height: 26px; border: none; border-radius: 8px;

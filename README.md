@@ -9,8 +9,10 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **회원가입 / 로그인** — Spring Security 폼 로그인, 비밀번호 bcrypt 암호화
 - **채팅방** — 목록 조회(최신순), 생성, 삭제(방을 만든 사람만 가능)
 - **실시간 채팅** — WebSocket(STOMP)으로 메시지 송수신, 대화 내용 DB 저장
-- **이전 대화 불러오기** — 방에 들어가면 기존 메시지를 시간순으로 표시
-- **방 삭제 알림** — 방장이 방을 삭제하면 방에 있던 사용자 화면이 실시간으로 닫힘
+- **방 목록 실시간 갱신** — 다른 사람이 방을 만들거나 지우면 새로고침 없이 반영, 보던 방이 삭제되면 바로 닫힘
+- **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
+- **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
+- **안 읽은 메시지 수** — 방 목록에 숫자 배지, 브라우저 탭 제목에 전체 개수, 실시간 갱신
 - **보낸 사람 위조 방지** — 메시지의 보낸 사람은 클라이언트 값이 아닌 로그인 정보로 결정
 
 ## 기술 스택
@@ -29,7 +31,9 @@ src/main/java/io/github/jihu1130/flowchat
 ├─ domain
 │  ├─ member     회원가입, 로그인(UserDetailsService), /api/me
 │  ├─ room       채팅방 생성/조회/삭제
-│  └─ message    메시지 저장/조회, STOMP 메시지 처리
+│  ├─ message    메시지 저장/조회(페이징), STOMP 메시지 처리
+│  ├─ presence   방 접속자 추적 (WebSocket 구독 이벤트)
+│  └─ read       읽음 위치 저장, 안 읽은 메시지 수
 └─ global
    ├─ config     SecurityConfig, WebSocketConfig, WebMvcConfig
    └─ exception  REST API 공통 예외 처리
@@ -93,9 +97,13 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | Method | URL | 설명 |
 |---|---|---|
 | GET | `/api/me` | 로그인 사용자 정보 |
-| GET | `/api/rooms` | 채팅방 목록 |
+| GET | `/api/rooms` | 채팅방 목록 (내 안 읽은 수 포함) |
 | POST | `/api/rooms` | 채팅방 생성 |
 | DELETE | `/api/rooms/{roomId}` | 채팅방 삭제 (방장만) |
-| GET | `/api/rooms/{roomId}/messages` | 이전 메시지 조회 |
+| GET | `/api/rooms/{roomId}/messages?before=&size=` | 메시지 조회 (페이징) |
+| PUT | `/api/rooms/{roomId}/read` | 읽음 처리 |
+| GET | `/api/rooms/{roomId}/online` | 방 접속자 |
 | STOMP SEND | `/app/chat.send` | 메시지 보내기 |
-| STOMP SUBSCRIBE | `/topic/rooms/{roomId}` | 메시지 / 방 삭제 알림 받기 |
+| STOMP SUBSCRIBE | `/topic/rooms/{roomId}` | 방의 새 메시지 |
+| STOMP SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 (입장/퇴장) |
+| STOMP SUBSCRIBE | `/topic/rooms` | 방 생성/삭제, 새 메시지 알림 (안 읽은 수) |

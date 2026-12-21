@@ -42,6 +42,9 @@
       return request('GET', `/api/rooms/${roomId}/messages${qs ? `?${qs}` : ''}`);
     },
 
+    /** 이 방에서 messageId까지 읽음 처리 */
+    markRead: (roomId, messageId) => request('PUT', `/api/rooms/${roomId}/read`, { messageId }),
+
     /** 방 접속자 { roomId, version, members:[{id,nickname}] } */
     getOnline: (roomId) => request('GET', `/api/rooms/${roomId}/online`),
 
@@ -89,8 +92,8 @@
   const MOCK_ME = -1; // mock에서 '나'로 취급하는 회원 id (내가 만든 방만 삭제 가능)
   const db = {
     rooms: [
-      { id: 2, name: '스프링 스터디', ownerId: 7, createdAt: now() },
-      { id: 1, name: '자유채팅', ownerId: MOCK_ME, createdAt: now() },
+      { id: 2, name: '스프링 스터디', ownerId: 7, createdAt: now(), unreadCount: 3 },
+      { id: 1, name: '자유채팅', ownerId: MOCK_ME, createdAt: now(), unreadCount: 0 },
     ],
     messages: [
       { id: 1, roomId: 1, sender: '민수', content: '안녕하세요!', sentAt: '2026-12-20T21:10:00' },
@@ -133,6 +136,11 @@
       db.rooms = db.rooms.filter((r) => r.id !== roomId);
       db.messages = db.messages.filter((m) => m.roomId !== roomId);
       setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_DELETED', roomId, room: null })), 100);
+      return delay(null);
+    },
+    markRead: (roomId) => {
+      const room = db.rooms.find((r) => r.id === roomId);
+      if (room) room.unreadCount = 0;
       return delay(null);
     },
     getOnline: (roomId) => delay({

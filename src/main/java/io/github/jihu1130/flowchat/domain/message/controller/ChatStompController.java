@@ -1,6 +1,7 @@
 package io.github.jihu1130.flowchat.domain.message.controller;
 
 import io.github.jihu1130.flowchat.domain.message.dto.ChatSendRequest;
+import io.github.jihu1130.flowchat.domain.message.dto.MessageCreatedEvent;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageResponse;
 import io.github.jihu1130.flowchat.domain.message.service.ChatMessageService;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,8 @@ public class ChatStompController {
         }
         MessageResponse saved = chatMessageService.send(principal.getName(), request);
         messagingTemplate.convertAndSend("/topic/rooms/" + saved.roomId(), saved);
+        // 다른 방을 보고 있는 사람들의 안 읽은 수 갱신용
+        messagingTemplate.convertAndSend("/topic/rooms", MessageCreatedEvent.of(saved));
     }
 
     /** 전송 중 오류(빈 메시지, 없는 방 등)는 로그만 남기고 연결은 유지 */

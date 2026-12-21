@@ -204,6 +204,31 @@ class ApiSecurityTest {
     }
 
     @Test
+    @DisplayName("안 읽은 수: 방 목록에 unreadCount, PUT /read 후 0, 잘못된 요청은 400")
+    void unreadAndMarkRead() throws Exception {
+        Long roomId = chatRoomService.create(new RoomCreateRequest("읽음방"), "owner").id();
+        chatMessageService.send("guest", new ChatSendRequest(roomId, "안녕"));
+        Long lastId = chatMessageService.send("guest", new ChatSendRequest(roomId, "거기 있어요?")).id();
+
+        mvc.perform(get("/api/rooms").with(user("owner")))
+                .andExpect(jsonPath("$[?(@.id == " + roomId + ")].unreadCount").value(2));
+
+        mvc.perform(put("/api/rooms/" + roomId + "/read").with(user("owner"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"messageId\":" + lastId + "}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/rooms").with(user("owner")))
+                .andExpect(jsonPath("$[?(@.id == " + roomId + ")].unreadCount").value(0));
+
+        mvc.perform(put("/api/rooms/" + roomId + "/read").with(user("owner"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("messageId를 입력하세요"));
+    }
+
+    @Test
     @DisplayName("GET /api/rooms/{id}/online: 접속자 목록, 없는 방은 404")
     void online() throws Exception {
         Long roomId = chatRoomService.create(new RoomCreateRequest("접속자방"), "owner").id();

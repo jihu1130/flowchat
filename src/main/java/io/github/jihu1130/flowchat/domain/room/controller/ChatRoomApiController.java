@@ -26,9 +26,10 @@ public class ChatRoomApiController {
     private final ChatRoomService chatRoomService;
     private final SimpMessagingTemplate messagingTemplate;
 
+    /** 방 목록 (최신순). 로그인했으면 방마다 내 안 읽은 메시지 수 포함 */
     @GetMapping
-    public List<RoomResponse> list() {
-        return chatRoomService.findAll();
+    public List<RoomResponse> list(@AuthenticationPrincipal UserDetails user) {
+        return user == null ? chatRoomService.findAll() : chatRoomService.findAll(user.getUsername());
     }
 
     @PostMapping
