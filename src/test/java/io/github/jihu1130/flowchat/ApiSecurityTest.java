@@ -204,6 +204,20 @@ class ApiSecurityTest {
     }
 
     @Test
+    @DisplayName("GET /api/rooms/{id}/online: 접속자 목록, 없는 방은 404")
+    void online() throws Exception {
+        Long roomId = chatRoomService.create(new RoomCreateRequest("접속자방"), "owner").id();
+
+        mvc.perform(get("/api/rooms/" + roomId + "/online").with(user("owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomId").value(roomId))
+                .andExpect(jsonPath("$.members").isArray());
+
+        mvc.perform(get("/api/rooms/9999/online").with(user("owner")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     @DisplayName("없는 방의 메시지를 조회하면 404 + 오류 메시지")
     void messages_unknownRoom() throws Exception {
         mvc.perform(get("/api/rooms/9999/messages").with(user("owner")))

@@ -10,6 +10,7 @@
     roomTitle: $('room-title'), status: $('conn-status'), back: $('back'),
     messages: $('messages'), msgForm: $('message-form'), msgInput: $('message-input'),
     toast: $('toast'),
+    membersBtn: $('members-btn'), membersCount: $('members-count'), membersList: $('members-list'),
   };
 
   const state = {
@@ -24,6 +25,8 @@
     messages: [],        // 현재 방에서 화면에 있는 메시지 (오래된 순)
     hasMore: false,      // 더 이전 메시지가 남아 있는지
     loadingOlder: false, // 이전 메시지 불러오는 중
+    presenceVersion: -1, // 마지막으로 반영한 접속자 정보 버전
+    unsubscribePresence: null,
   };
 
   const PAGE_SIZE = 50;
@@ -152,6 +155,7 @@
   function closeRoom() {
     state.unsubscribe?.();
     state.unsubscribe = null;
+    resetMembers();
     state.currentRoom = null;
     state.messages = [];
     state.hasMore = false;
@@ -299,8 +303,80 @@
     if (els.messages.scrollTop < 80) loadOlder();
   });
 
+  // ---------- 접속자 ----------
+  /** REST 조회 결과와 실시간 알림을 같은 방식으로 반영. 예전 version이면 무시 */
+  function applyPresence(p) {
+    if (!state.currentRoom || p.roomId !== state.currentRoom.id) return;
+    if (p.version < state.presenceVersion) return;
+    state.presenceVersion = p.version;
+    renderMembers(p.members);
+
+    // 다른 사람의 입장/퇴장 안내 (내 입장/퇴장은 표시하지 않음)
+    if (p.event && p.member && p.member.id !== state.myId) {
+      addSystemNotice(`${p.member.nickname}님이 ${p.event === 'JOIN' ? '입장했어요' : '나갔어요'}`);
+    }
+  }
+
+  function renderMembers(members) {
+    els.membersBtn.hidden = false;
+    els.membersCount.textContent = members.length;
+    els.membersList.innerHTML = '';
+    for (const m of members) {
+      const li = document.createElement('li');
+      const avatar = document.createElement('span');
+      avatar.className = 'avatar';
+      avatar.style.background = colorOf(m.nickname);
+      avatar.textContent = m.nickname.charAt(0);
+      const name = document.createElement('span');
+      name.textContent = m.nickname;
+      li.append(avatar, name);
+      if (m.id === state.myId) {
+        const me = document.createElement('span');
+        me.className = 'me';
+        me.textContent = '나';
+        li.append(me);
+      }
+      els.membersList.append(li);
+    }
+  }
+
+  /** 채팅 흐름 중간에 회색 안내 문구 (저장되지 않는 화면 표시용) */
+  function addSystemNotice(text) {
+    if (state.messages.length === 0 && els.messages.querySelector('.empty')) return; // 빈 방 안내 유지
+    const nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
+    const div = document.createElement('div');
+    div.className = 'system-notice';
+    div.textContent = text;
+    els.messages.append(div);
+    state.lastSender = null; // 안내 뒤 메시지는 이름을 다시 표시
+    if (nearBottom) scrollToBottom();
+  }
+
+  function resetMembers() {
+    state.unsubscribePresence?.();
+    state.unsubscribePresence = null;
+    state.presenceVersion = -1;
+    els.membersBtn.hidden = true;
+    els.membersList.hidden = true;
+    els.membersBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  els.membersBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = els.membersList.hidden;
+    els.membersList.hidden = !open;
+    els.membersBtn.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (e) => {
+    if (!els.membersList.hidden && !els.membersList.contains(e.target)) {
+      els.membersList.hidden = true;
+      els.membersBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+
   async function openRoom(room) {
     state.unsubscribe?.();
+    resetMembers();
     state.currentRoom = room;
     state.messages = [];
     state.hasMore = false;
@@ -325,6 +401,8 @@
     }
 
     if (state.socket) {
+      // 접속자 알림을 먼저 구독해야, 내가 방 메시지를 구독하며 생기는 변화도 놓치지 않음
+      state.unsubscribePresence = state.socket.subscribePresence(room.id, applyPresence);
       state.unsubscribe = state.socket.subscribe(room.id, (m) => {
         if (state.messages.some((x) => x.id === m.id)) return; // 이미 있는 메시지
         const nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
@@ -334,6 +412,8 @@
         if (nearBottom || isMine(m)) scrollToBottom();
       });
     }
+    // 현재 접속자 목록 (그사이 온 알림이 더 최신이면 version 비교로 무시됨)
+    api.getOnline(room.id).then(applyPresence).catch((err) => console.error(err));
     els.msgInput.focus();
   }
 

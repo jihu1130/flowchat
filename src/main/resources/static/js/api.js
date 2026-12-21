@@ -42,6 +42,9 @@
       return request('GET', `/api/rooms/${roomId}/messages${qs ? `?${qs}` : ''}`);
     },
 
+    /** 방 접속자 { roomId, version, members:[{id,nickname}] } */
+    getOnline: (roomId) => request('GET', `/api/rooms/${roomId}/online`),
+
     /** STOMP 연결. handlers: { onConnect, onDisconnect } */
     connect(handlers) {
       const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -61,6 +64,11 @@
         /** 방 목록 변경 알림 (ROOM_CREATED / ROOM_DELETED) */
         subscribeRoomList(onEvent) {
           const sub = client.subscribe('/topic/rooms', (frame) => onEvent(JSON.parse(frame.body)));
+          return () => sub.unsubscribe();
+        },
+        /** 방 접속자 변경 알림 (JOIN / LEAVE + 전체 목록) */
+        subscribePresence(roomId, onPresence) {
+          const sub = client.subscribe(`/topic/rooms/${roomId}/presence`, (frame) => onPresence(JSON.parse(frame.body)));
           return () => sub.unsubscribe();
         },
         send(message) {
@@ -127,6 +135,10 @@
       setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_DELETED', roomId, room: null })), 100);
       return delay(null);
     },
+    getOnline: (roomId) => delay({
+      roomId, version: 1,
+      members: [{ id: MOCK_ME, nickname: '나(mock)' }, { id: 7, nickname: '민수' }],
+    }),
     getMessages(roomId, { before, size = 50 } = {}) {
       const all = db.messages.filter((m) => m.roomId === roomId && (before == null || m.id < before));
       return delay(all.slice(-size)); // 서버와 같이: 조건에 맞는 것 중 최신 size개, 오래된 순
@@ -141,6 +153,9 @@
         subscribeRoomList(onEvent) {
           roomListListeners.add(onEvent);
           return () => roomListListeners.delete(onEvent);
+        },
+        subscribePresence() {
+          return () => {}; // mock: 접속자 변화 없음
         },
         send(message) {
           const saved = { ...message, id: ++seq, sentAt: now() };

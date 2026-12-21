@@ -50,6 +50,15 @@
 ```
 `senderId`는 보낸 회원 id, `sender`는 닉네임. 프론트는 `senderId`와 `/api/me`의 `id`를 비교해 "내 메시지"를 구분합니다.
 
+### 방 접속자
+`GET /api/rooms/{roomId}/online`
+```json
+{ "roomId": 1, "version": 7, "members": [ { "id": 3, "nickname": "지후" } ], "event": null, "member": null }
+```
+- 지금 그 방을 보고 있는(방 메시지를 구독 중인) 회원. 같은 사람이 탭 여러 개여도 1명, 닉네임 순
+- `version`은 방마다 변화가 있을 때 1씩 증가. 아래 presence 알림과 비교해 **더 큰 version만** 반영
+- 서버 메모리에 보관 (서버 재시작 시 비워지고 재접속하면 다시 채워짐)
+
 ## WebSocket (STOMP)
 
 접속 엔드포인트: `ws://{host}/ws` (SockJS 없이 순수 WebSocket, 로그인 세션 쿠키로 인증)
@@ -59,6 +68,14 @@
 | SEND | `/app/chat.send` | 메시지 보내기 `{ "roomId": 1, "content": "안녕" }` (1~1000자) |
 | SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) |
 | SUBSCRIBE | `/topic/rooms` | 방 목록 변경 알림 (생성/삭제) |
+| SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) |
+
+- `/topic/rooms/{roomId}` 를 구독하면 "입장", 구독 해제나 연결 끊김은 "퇴장"으로 집계
+- 접속자 알림은 위 REST와 같은 형태에 `event`(`JOIN`/`LEAVE`)와 `member`(입장/퇴장한 회원)가 채워짐
+  ```json
+  { "roomId": 1, "version": 8, "members": [ ... ], "event": "JOIN", "member": { "id": 5, "nickname": "민수" } }
+  ```
+- 내 입장으로 인한 알림도 놓치지 않도록 presence를 **먼저** 구독한 뒤 방 메시지를 구독
 
 - 메시지의 보낸 사람은 서버가 로그인 정보(Principal)로 정합니다. (요청에 sender를 넣어도 무시)
 - 방 목록 변경 알림 형태

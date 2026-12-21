@@ -36,6 +36,13 @@
       <header class="chat-header">
         <button id="back" class="back" aria-label="목록으로">‹</button>
         <h2 id="room-title">채팅방을 선택하세요</h2>
+        <div class="members">
+          <button id="members-btn" class="members-btn" type="button" hidden
+                  aria-haspopup="true" aria-expanded="false" title="접속 중인 사람">
+            <span class="dot"></span><span><span id="members-count">0</span>명 접속 중</span>
+          </button>
+          <ul id="members-list" class="members-list" hidden></ul>
+        </div>
         <span id="conn-status" class="status off">연결 안 됨</span>
       </header>
 
