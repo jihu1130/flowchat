@@ -16,6 +16,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **방 목록 실시간 갱신** — 다른 사람이 방을 만들거나 지우면 새로고침 없이 반영, 보던 방이 삭제되면 바로 닫힘
 - **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
 - **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
+- **입력 중 표시** — 같은 방 사람이 입력하면 "OO님이 입력 중..." 표시 (저장하지 않음, 5초간 소식 없으면 사라짐)
 - **안 읽은 메시지 수** — 방 목록에 숫자 배지, 브라우저 탭 제목에 전체 개수, 실시간 갱신
 - **보낸 사람 위조 방지** — 메시지의 보낸 사람은 클라이언트 값이 아닌 로그인 정보로 결정, 브로커 경로 직접 전송 차단
 
@@ -123,6 +124,8 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | STOMP SEND | `/app/chat.send` | 메시지 보내기 |
 | STOMP SUBSCRIBE | `/topic/rooms/{roomId}` | 방의 새 메시지 |
 | STOMP SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 (입장/퇴장) |
+| STOMP SEND | `/app/chat.typing` | 입력 중 / 멈춤 알림 `{roomId, typing}` |
+| STOMP SUBSCRIBE | `/topic/rooms/{roomId}/typing` | 방에서 누가 입력 중인지 |
 | STOMP SUBSCRIBE | `/topic/rooms` | 공개 방 생성/삭제, 새 메시지 알림 (안 읽은 수) |
 | STOMP SUBSCRIBE | `/user/queue/rooms` | 나에게만: 1:1 방 생성/삭제/새 메시지 |
 | STOMP SUBSCRIBE | `/user/queue/friends` | 나에게만: 친구 요청/수락 등 알림 |

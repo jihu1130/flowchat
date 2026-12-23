@@ -136,13 +136,15 @@
 | SEND | `/app/chat.send` | 메시지 보내기 `{ "roomId": 1, "content": "안녕" }` (1~1000자, 1:1 방은 참여자만) |
 | SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) + 수정/삭제 알림 — 1:1 방은 참여자만 구독 가능 |
 | SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) — 1:1 방은 참여자만 |
+| SEND | `/app/chat.typing` | 입력 중 알림 `{"roomId":1,"typing":true}` — 입력하는 동안 3초마다, 멈추거나 전송하면 `typing:false` |
+| SUBSCRIBE | `/topic/rooms/{roomId}/typing` | `{"roomId":1,"memberId":7,"nickname":"민수","typing":true}` — 5초간 소식 없으면 멈춘 것으로 간주. 1:1 방은 참여자만 |
 | SUBSCRIBE | `/topic/rooms` | 공개 방 생성/삭제 + 공개 방 새 메시지 알림 |
 | SUBSCRIBE | `/user/queue/rooms` | **나에게만**: 내 1:1 방 생성/삭제 + 1:1 방 새 메시지 알림 |
 | SUBSCRIBE | `/user/queue/friends` | **나에게만**: 친구 알림 |
 
 서버가 막는 것 (위반 시 STOMP ERROR 프레임)
 - `SEND`는 `/app/**` 만 허용 → 브로커 경로(`/topic/...`)로 직접 보내 저장/권한 검사 없이 가짜 메시지를 뿌리는 것 차단
-- 참여자가 아닌 1:1 방의 `/topic/rooms/{id}`, `/topic/rooms/{id}/presence` 구독
+- 참여자가 아닌 1:1 방의 `/topic/rooms/{id}`, `/topic/rooms/{id}/presence`, `/topic/rooms/{id}/typing` 구독
 - `/queue/**` 직접 구독 (개인 알림은 `/user/queue/**` 로만)
 
 알림 형태

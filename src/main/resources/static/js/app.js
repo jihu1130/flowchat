@@ -15,6 +15,7 @@
     roomAvatar: $('room-avatar'), roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
     status: $('conn-status'), back: $('back'),
     messages: $('messages'), msgForm: $('message-form'), msgInput: $('message-input'),
+    typingIndicator: $('typing-indicator'),
     toast: $('toast'),
     membersBtn: $('members-btn'), membersCount: $('members-count'), membersList: $('members-list'),
     profileModal: $('profile-modal'), profileClose: $('profile-close'), profileAvatar: $('profile-avatar'),
@@ -39,6 +40,9 @@
     loadingOlder: false, // 이전 메시지 불러오는 중
     presenceVersion: -1, // 마지막으로 반영한 접속자 정보 버전
     unsubscribePresence: null,
+    unsubscribeTyping: null,
+    typers: new Map(),   // 입력 중인 다른 사람 memberId → { nickname, timer }
+    typingSentAt: 0,     // 내가 마지막으로 "입력 중"을 보낸 시각 (0 = 안 보내는 중)
     friends: [],
     requests: { received: [], sent: [] },
   };
@@ -805,6 +809,7 @@
   }
 
   function resetMembers() {
+    resetTyping();
     state.unsubscribePresence?.();
     state.unsubscribePresence = null;
     state.presenceVersion = -1;
@@ -859,6 +864,7 @@
     if (state.socket) {
       // 접속자 알림을 먼저 구독해야, 내가 방 메시지를 구독하며 생기는 변화도 놓치지 않음
       state.unsubscribePresence = state.socket.subscribePresence(room.id, applyPresence);
+      state.unsubscribeTyping = state.socket.subscribeTyping(room.id, applyTyping);
       state.unsubscribe = state.socket.subscribe(room.id, (m) => {
         // 수정/삭제 알림 (새 메시지에는 type이 없음)
         if (m.type === 'MESSAGE_UPDATED' || m.type === 'MESSAGE_DELETED') {
@@ -879,11 +885,68 @@
     els.msgInput.focus();
   }
 
+  // ---------- 입력 중 표시 ----------
+  const TYPING_RESEND_MS = 3000; // 입력하는 동안 이 간격으로 "입력 중" 다시 알림
+  const TYPING_EXPIRE_MS = 5000; // 이 시간 동안 소식이 없으면 입력 중 표시 제거 (창 닫힘 등 대비)
+
+  /** 다른 사람의 입력 중/멈춤 알림 반영 */
+  function applyTyping(e) {
+    if (!state.currentRoom || e.roomId !== state.currentRoom.id) return;
+    if (e.memberId === myId()) return;
+    const prev = state.typers.get(e.memberId);
+    if (prev) clearTimeout(prev.timer);
+    if (e.typing) {
+      const timer = setTimeout(() => { state.typers.delete(e.memberId); renderTyping(); }, TYPING_EXPIRE_MS);
+      state.typers.set(e.memberId, { nickname: e.nickname, timer });
+    } else {
+      state.typers.delete(e.memberId);
+    }
+    renderTyping();
+  }
+
+  function renderTyping() {
+    const names = [...state.typers.values()].map((t) => t.nickname);
+    els.typingIndicator.hidden = names.length === 0;
+    if (names.length === 0) { els.typingIndicator.textContent = ''; return; }
+    els.typingIndicator.textContent = names.length === 1 ? `${names[0]}님이 입력 중`
+      : names.length === 2 ? `${names[0]}님, ${names[1]}님이 입력 중`
+      : `${names[0]}님 외 ${names.length - 1}명이 입력 중`;
+  }
+
+  /** 내 입력창 변화 → 필요할 때만 서버에 알림 (키마다 보내지 않음) */
+  function onComposerInput() {
+    autoResize();
+    if (!state.currentRoom || !state.socket?.connected) return;
+    if (!els.msgInput.value.trim()) { stopMyTyping(); return; }
+    const now = Date.now();
+    if (now - state.typingSentAt >= TYPING_RESEND_MS) {
+      state.typingSentAt = now;
+      state.socket.sendTyping(state.currentRoom.id, true);
+    }
+  }
+
+  function stopMyTyping() {
+    if (!state.typingSentAt) return;
+    state.typingSentAt = 0;
+    if (state.currentRoom) state.socket?.sendTyping(state.currentRoom.id, false);
+  }
+
+  /** 방을 나갈 때: 내 입력 중 해제 + 구독/표시 정리 */
+  function resetTyping() {
+    stopMyTyping();
+    state.unsubscribeTyping?.();
+    state.unsubscribeTyping = null;
+    for (const t of state.typers.values()) clearTimeout(t.timer);
+    state.typers.clear();
+    renderTyping();
+  }
+
   function sendMessage() {
     const content = els.msgInput.value.trim();
     if (!content || !state.currentRoom) return;
     if (!state.socket?.connected) { showToast('서버와 연결되지 않았어요'); return; }
     state.socket.send({ roomId: state.currentRoom.id, sender: state.nickname, content });
+    stopMyTyping();
     els.msgInput.value = '';
     autoResize();
   }
@@ -896,7 +959,7 @@
     els.msgInput.style.height = 'auto';
     els.msgInput.style.height = Math.min(els.msgInput.scrollHeight, 140) + 'px';
   }
-  els.msgInput.addEventListener('input', autoResize);
+  els.msgInput.addEventListener('input', onComposerInput);
 
   els.back.addEventListener('click', () => {
     els.app.classList.remove('in-room');

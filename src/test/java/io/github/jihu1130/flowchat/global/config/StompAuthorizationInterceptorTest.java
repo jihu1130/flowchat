@@ -45,7 +45,7 @@ class StompAuthorizationInterceptorTest {
     }
 
     @Test
-    @DisplayName("방 구독은 접근 가능한 방만 (메시지, 접속자 둘 다)")
+    @DisplayName("방 구독은 접근 가능한 방만 (메시지, 접속자, 입력 중)")
     void subscribe_roomTopics() {
         when(access.canAccess(anyLong(), eq("carol"))).thenReturn(false);
         when(access.canAccess(eq(1L), eq("carol"))).thenReturn(true);
@@ -53,6 +53,9 @@ class StompAuthorizationInterceptorTest {
         assertThatCode(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/topic/rooms/1"), null)).doesNotThrowAnyException();
         assertThatCode(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/topic/rooms/1/presence"), null)).doesNotThrowAnyException();
         assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/topic/rooms/2"), null))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatCode(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/topic/rooms/1/typing"), null)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/topic/rooms/2/typing"), null))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/topic/rooms/2/presence"), null))
                 .isInstanceOf(AccessDeniedException.class);

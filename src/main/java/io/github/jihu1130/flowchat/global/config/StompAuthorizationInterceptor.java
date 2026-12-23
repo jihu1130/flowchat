@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  *   → 브로커 경로(/topic, /queue)로 직접 보내면 서버 저장/권한 검사 없이 다른 사람에게 가짜 메시지를
  *     뿌릴 수 있으므로 차단
  * SUBSCRIBE:
- *   - /topic/rooms/{id}, /topic/rooms/{id}/presence → 그 방에 접근할 수 있어야 함 (남의 1:1 방 엿듣기 차단)
+ *   - /topic/rooms/{id}, /topic/rooms/{id}/presence, /topic/rooms/{id}/typing → 그 방에 접근할 수 있어야 함 (남의 1:1 방 엿듣기 차단)
  *   - /queue/** 직접 구독 차단 (개인 알림은 /user/queue/** 로만 → 서버가 내 세션으로 연결해 줌)
  * 위반하면 예외 → 클라이언트에 STOMP ERROR 프레임
  */
@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class StompAuthorizationInterceptor implements ChannelInterceptor {
 
-    private static final Pattern ROOM_TOPIC = Pattern.compile("^/topic/rooms/(\\d+)(/presence)?$");
+    private static final Pattern ROOM_TOPIC = Pattern.compile("^/topic/rooms/(\\d+)(/presence|/typing)?$");
 
     private final RoomAccessService roomAccessService;
 

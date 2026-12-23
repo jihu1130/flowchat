@@ -102,6 +102,11 @@
         subscribeFriends: (onEvent) => sub('/user/queue/friends', onEvent),
         /** 방 접속자 변경 알림 (JOIN / LEAVE + 전체 목록) */
         subscribePresence: (roomId, onPresence) => sub(`/topic/rooms/${roomId}/presence`, onPresence),
+        /** 방에서 누가 입력 중인지 */
+        subscribeTyping: (roomId, onTyping) => sub(`/topic/rooms/${roomId}/typing`, onTyping),
+        sendTyping(roomId, typing) {
+          if (client.connected) client.publish({ destination: '/app/chat.typing', body: JSON.stringify({ roomId, typing }) });
+        },
         send(message) {
           client.publish({ destination: '/app/chat.send', body: JSON.stringify(message) });
         },
@@ -273,6 +278,8 @@
         subscribeMyRooms: () => () => {},
         subscribeFriends: () => () => {},
         subscribePresence: () => () => {}, // mock: 접속자 변화 없음
+        subscribeTyping: () => () => {}, // mock: 입력 중 알림 없음
+        sendTyping() {},
         send(message) {
           const saved = {
             ...message, id: ++seq, senderId: MOCK_ME, sender: db.me.nickname,
