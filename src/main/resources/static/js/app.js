@@ -47,7 +47,9 @@
     messages: [],        // 현재 방에서 화면에 있는 메시지 (오래된 순)
     hasMore: false,      // 더 이전 메시지가 남아 있는지
     loadingOlder: false, // 이전 메시지 불러오는 중
-    presenceVersion: -1, // 마지막으로 반영한 접속자 정보 버전
+    presenceMembers: [], // 현재 방 참여자 [{ id, nickname, profileImageUrl, online }]
+    presencePending: null, // 목록을 받는 동안 온 온라인/오프라인 알림 (받는 중이 아니면 null)
+    presenceSeq: 0, // 목록 요청 번호 (늦게 온 옛 응답 무시용)
     unsubscribePresence: null,
     unsubscribeTyping: null,
     reads: new Map(),    // 현재 방 참여자 memberId → 읽은 마지막 메시지 id (읽음 표시용)
@@ -502,7 +504,7 @@
       if (state.currentRoom?.id === room.id) { state.currentRoom = room; setRoomHeader(room); }
       renderRooms();
       if (roomModalRoom?.id === room.id) loadRoomModal();
-      if (state.currentRoom?.id === room.id) loadReads(room);
+      if (state.currentRoom?.id === room.id) { loadReads(room); loadPresence(room); }
     } else if (e.type === 'ROOM_DELETED') {
       const room = state.rooms.find((r) => r.id === e.roomId);
       const wasHere = state.currentRoom?.id === e.roomId;
@@ -1115,29 +1117,67 @@
     if (els.messages.scrollTop < 80) loadOlder();
   });
 
-  // ---------- 접속자 ----------
-  /** REST 조회 결과와 실시간 알림을 같은 방식으로 반영. 예전 version이면 무시 */
-  function applyPresence(p) {
-    if (!state.currentRoom || p.roomId !== state.currentRoom.id) return;
-    if (p.version < state.presenceVersion) return;
-    state.presenceVersion = p.version;
-    renderMembers(p.members);
+  // ---------- 온라인/오프라인 ----------
+  // 온라인 = 앱을 어디서든 열어 둔 상태 (지금 이 방을 보고 있는지와는 무관)
 
-    // 다른 사람의 입장/퇴장 안내 (내 입장/퇴장, 1:1 방은 표시하지 않음 — 둘만 있는 방이라 대화 흐름을 끊음)
-    if (p.event && p.member && p.member.id !== myId() && !isDirect(state.currentRoom)) {
-      addSystemNotice(`${p.member.nickname}님이 ${p.event === 'JOIN' ? '입장했어요' : '나갔어요'}`);
+  /** 현재 방 참여자 온라인 상태를 서버에서 다시 받기. 받는 동안 온 실시간 알림은 받은 뒤 순서대로 다시 적용 */
+  async function loadPresence(room) {
+    const seq = ++state.presenceSeq; // 겹쳐 부르면 마지막 응답만 반영
+    state.presencePending ||= [];
+    try {
+      const p = await api.getPresence(room.id);
+      if (seq !== state.presenceSeq || state.currentRoom?.id !== room.id) return;
+      state.presenceMembers = p.members;
+      const pending = state.presencePending;
+      state.presencePending = null;
+      for (const e of pending) setOnline(e.memberId, e.type === 'ONLINE');
+      renderMembers();
+    } catch (err) {
+      if (seq === state.presenceSeq) state.presencePending = null;
+      console.error(err);
     }
   }
 
-  function renderMembers(members) {
+  /** 실시간 알림 { type: 'ONLINE' | 'OFFLINE', roomId, memberId } */
+  function applyPresence(e) {
+    if (!state.currentRoom || e.roomId !== state.currentRoom.id) return;
+    if (state.presencePending) { state.presencePending.push(e); return; } // 목록 받는 중
+    if (!setOnline(e.memberId, e.type === 'ONLINE')) { loadPresence(state.currentRoom); return; } // 모르는 참여자
+    renderMembers();
+  }
+
+  /** 참여자 한 명의 온라인 값 바꾸기. 목록에 없으면 false */
+  function setOnline(memberId, online) {
+    const m = state.presenceMembers.find((x) => x.id === memberId);
+    if (!m) return false;
+    m.online = online;
+    return true;
+  }
+
+  function renderMembers() {
+    // 온라인 먼저, 그다음 닉네임 순 (서버 정렬과 같게 — 실시간으로 바뀐 뒤에도 유지)
+    const members = [...state.presenceMembers].sort((a, b) =>
+      (b.online - a.online) || a.nickname.localeCompare(b.nickname, 'ko'));
+    const onlineCount = members.filter((m) => m.online).length;
     els.membersBtn.hidden = false;
-    els.membersCount.textContent = members.length;
+    els.membersCount.textContent = onlineCount;
     els.membersList.innerHTML = '';
+
+    const head = document.createElement('li');
+    head.className = 'members-head';
+    head.textContent = `온라인 ${onlineCount} · 전체 ${members.length}`;
+    els.membersList.append(head);
+
     for (const m of members) {
       const li = document.createElement('li');
+      li.classList.toggle('offline', !m.online);
+      const dot = document.createElement('span');
+      dot.className = 'presence-dot';
+      dot.title = m.online ? '온라인' : '오프라인';
       const name = document.createElement('span');
+      name.className = 'name';
       name.textContent = m.nickname;
-      li.append(avatar(m.nickname, null, 'sm'), name);
+      li.append(avatar(m.nickname, m.profileImageUrl, 'sm'), dot, name);
       if (m.id === myId()) {
         const me = document.createElement('span');
         me.className = 'me';
@@ -1148,18 +1188,6 @@
     }
   }
 
-  /** 채팅 흐름 중간에 회색 안내 문구 (저장되지 않는 화면 표시용) */
-  function addSystemNotice(text) {
-    if (state.messages.length === 0 && els.messages.querySelector('.empty')) return; // 빈 방 안내 유지
-    const nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
-    const div = document.createElement('div');
-    div.className = 'system-notice';
-    div.textContent = text;
-    els.messages.append(div);
-    state.lastSender = null; // 안내 뒤 메시지는 이름을 다시 표시
-    if (nearBottom) scrollToBottom();
-  }
-
   function resetMembers() {
     resetTyping();
     state.unsubscribeReads?.();
@@ -1167,7 +1195,9 @@
     state.reads = new Map();
     state.unsubscribePresence?.();
     state.unsubscribePresence = null;
-    state.presenceVersion = -1;
+    state.presenceMembers = [];
+    state.presencePending = null;
+    state.presenceSeq++;
     els.membersBtn.hidden = true;
     els.membersList.hidden = true;
     els.membersBtn.setAttribute('aria-expanded', 'false');
@@ -1218,7 +1248,7 @@
     }
 
     if (state.socket) {
-      // 접속자 알림을 먼저 구독해야, 내가 방 메시지를 구독하며 생기는 변화도 놓치지 않음
+      // 목록을 받기 전에 구독해야 그사이 바뀐 온라인 상태를 놓치지 않음
       state.unsubscribePresence = state.socket.subscribePresence(room.id, applyPresence);
       state.unsubscribeTyping = state.socket.subscribeTyping(room.id, applyTyping);
       state.unsubscribeReads = state.socket.subscribeReads(room.id, applyRead);
@@ -1244,8 +1274,7 @@
       });
     }
     loadReads(room);
-    // 현재 접속자 목록 (그사이 온 알림이 더 최신이면 version 비교로 무시됨)
-    api.getOnline(room.id).then(applyPresence).catch((err) => console.error(err));
+    loadPresence(room);
     els.msgInput.focus();
   }
 

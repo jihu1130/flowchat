@@ -99,8 +99,8 @@
     },
     /** 이 방에서 messageId까지 읽음 처리 */
     markRead: (roomId, messageId) => request('PUT', `/api/rooms/${roomId}/read`, { messageId }),
-    /** 방 접속자 { roomId, version, members:[{id,nickname}] } */
-    getOnline: (roomId) => request('GET', `/api/rooms/${roomId}/online`),
+    /** 방 참여자 온라인 상태 { roomId, onlineCount, total, members:[{id,username,nickname,profileImageUrl,online}] } */
+    getPresence: (roomId) => request('GET', `/api/rooms/${roomId}/presence`),
     /** 참여자별 읽은 위치 [{ roomId, memberId, lastReadMessageId }] */
     getReads: (roomId) => request('GET', `/api/rooms/${roomId}/reads`),
 
@@ -310,10 +310,11 @@
       return delay(null);
     },
     getReads: () => delay([]),
-    getOnline: (roomId) => delay({
-      roomId, version: 1,
-      members: [{ id: MOCK_ME, nickname: db.me.nickname }, { id: 7, nickname: '민수' }],
-    }),
+    getPresence: (roomId) => {
+      const member = (p, online) => ({ id: p.id, username: p.username, nickname: p.nickname, profileImageUrl: p.profileImageUrl, online });
+      const members = [member(db.me, true), member(people[7], true), member(people[8], false)];
+      return delay({ roomId, onlineCount: members.filter((m) => m.online).length, total: members.length, members });
+    },
     getMessages(roomId, { before, size = 50 } = {}) {
       const all = db.messages.filter((m) => m.roomId === roomId && (before == null || m.id < before));
       return delay(all.slice(-size)); // 서버와 같이: 조건에 맞는 것 중 최신 size개, 오래된 순
@@ -328,7 +329,7 @@
         subscribeMyRooms: () => () => {},
         subscribeFriends: () => () => {},
         subscribeAccount: () => () => {},
-        subscribePresence: () => () => {}, // mock: 접속자 변화 없음
+        subscribePresence: () => () => {}, // mock: 온라인 상태 변화 없음
         subscribeTyping: () => () => {}, // mock: 입력 중 알림 없음
         subscribeReads: () => () => {},
         sendTyping() {},
