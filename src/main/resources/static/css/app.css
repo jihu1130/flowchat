@@ -458,11 +458,39 @@ input, textarea, select { font: inherit; color: inherit; }
 .msg-menu-item.muted { color: var(--muted); }
 
 /* ---------- 단체방: 공개 범위, 둘러보기, 방 정보 ---------- */
-.visibility-select {
-  padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-field); background: var(--paper);
-  font-size: 12px; color: var(--text); cursor: pointer;
+/* 공개 범위 고르기: 버튼 + 펼침 메뉴 (.room-form button 규칙보다 구체적으로 써서 덮어씀) */
+.vis-picker { position: relative; flex-shrink: 0; display: flex; }
+.room-form .vis-btn {
+  width: auto; display: inline-flex; align-items: center; gap: 6px;
+  padding: 0 9px 0 10px; border: 1px solid transparent; border-radius: var(--r-field);
+  background: var(--paper); color: var(--text); font-size: 13px; font-weight: 600; line-height: 1;
 }
-.visibility-select:focus { outline: none; border-color: var(--pine); }
+.room-form .vis-btn:hover { background: var(--paper); border-color: var(--line); }
+.room-form .vis-btn[aria-expanded="true"] { border-color: var(--pine); color: var(--pine); }
+.vis-btn .kind-icon { opacity: .7; }
+.vis-btn .chevron { width: 12px; height: 12px; color: var(--muted); transition: transform .15s; }
+.vis-btn[aria-expanded="true"] .chevron { transform: rotate(180deg); color: var(--pine); }
+.vis-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 6;
+  width: 232px; margin: 0; padding: 5px; list-style: none;
+  background: var(--paper); border: 1px solid var(--line-soft); border-radius: var(--r-field);
+  box-shadow: var(--shadow-pop);
+}
+.vis-menu li {
+  display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer;
+}
+.vis-menu li .kind-icon { margin-top: 3px; width: 14px; height: 14px; opacity: .6; }
+.vis-menu li > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.vis-menu strong { font-size: 14px; font-weight: 650; }
+.vis-menu small { font-size: 12px; color: var(--muted); }
+.vis-menu li:hover, .vis-menu li.focused { background: var(--mist); }
+.vis-menu li[aria-selected="true"] { background: var(--pine-soft); }
+.vis-menu li[aria-selected="true"] strong, .vis-menu li[aria-selected="true"] .kind-icon { color: var(--pine); opacity: 1; }
+.vis-menu li[aria-selected="true"]::after {
+  content: ''; margin-left: auto; align-self: center; width: 14px; height: 14px; flex-shrink: 0; background: var(--pine);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .browse-toggle {
   display: flex; align-items: center; gap: 7px;
   margin: 0 14px 6px; padding: 7px 10px; border: none; border-radius: var(--r-item);
@@ -476,7 +504,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .room-card .section-title { margin: 6px 0 0; }
 .room-modal-sub { font-size: 12px !important; margin-top: 2px !important; display: flex; align-items: center; gap: 6px; }
 .room-card .people-list { max-height: 220px; overflow-y: auto; }
-.room-form .visibility-select { flex-shrink: 0; width: 76px; }
 
 /* 글자 수 초과 (입력창 옆에 빨간 숫자) */
 .char-over {

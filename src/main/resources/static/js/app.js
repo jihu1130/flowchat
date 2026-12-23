@@ -643,6 +643,56 @@
     }
   });
 
+  // ---------- 공개 범위 고르기 (숨긴 select 값을 바꾸는 작은 메뉴) ----------
+  const visBtn = $('vis-btn');
+  const visMenu = $('vis-menu');
+  const visOptions = [...visMenu.querySelectorAll('[role=option]')];
+  let visFocus = 0;
+
+  function setVisibility(value) {
+    els.roomVisibility.value = value;
+    const isPublic = value === 'PUBLIC';
+    $('vis-label').textContent = isPublic ? '공개' : '비공개';
+    $('vis-icon').className = `kind-icon ${isPublic ? 'public' : 'private'}`;
+    visBtn.setAttribute('aria-label', `공개 범위: ${isPublic ? '공개' : '비공개'}`);
+    visOptions.forEach((o) => o.setAttribute('aria-selected', String(o.dataset.value === value)));
+  }
+  function focusVisOption(i) {
+    visFocus = (i + visOptions.length) % visOptions.length;
+    visOptions.forEach((o, j) => o.classList.toggle('focused', j === visFocus));
+  }
+  function openVisMenu() {
+    visMenu.hidden = false;
+    visBtn.setAttribute('aria-expanded', 'true');
+    focusVisOption(visOptions.findIndex((o) => o.dataset.value === els.roomVisibility.value));
+  }
+  function closeVisMenu() {
+    visMenu.hidden = true;
+    visBtn.setAttribute('aria-expanded', 'false');
+  }
+  visBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    visMenu.hidden ? openVisMenu() : closeVisMenu();
+  });
+  visBtn.addEventListener('keydown', (e) => {
+    if (visMenu.hidden) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openVisMenu(); }
+      return;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); focusVisOption(visFocus + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); focusVisOption(visFocus - 1); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setVisibility(visOptions[visFocus].dataset.value); closeVisMenu(); }
+    else if (e.key === 'Escape' || e.key === 'Tab') closeVisMenu();
+  });
+  visOptions.forEach((o) => o.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setVisibility(o.dataset.value);
+    closeVisMenu();
+    visBtn.focus();
+  }));
+  document.addEventListener('click', () => { if (!visMenu.hidden) closeVisMenu(); });
+  setVisibility(els.roomVisibility.value);
+
   // ---------- 공개 방 둘러보기 ----------
   els.browseToggle.addEventListener('click', () => {
     const open = els.browsePanel.hidden;

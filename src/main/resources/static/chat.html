@@ -100,11 +100,28 @@
       <section id="panel-chats" class="panel">
         <form id="room-form" class="room-form">
           <input id="room-input" maxlength="30" placeholder="새 단체방 이름" required autocomplete="off">
-          <select id="room-visibility" class="visibility-select" aria-label="공개 범위"
-                  title="비공개: 초대한 사람만 / 공개: 둘러보기에서 누구나 참여">
-            <option value="PRIVATE">비공개</option>
-            <option value="PUBLIC">공개</option>
-          </select>
+          <!-- 공개 범위: 값은 숨긴 select에 두고, 보이는 건 같은 디자인의 작은 메뉴 (기본 select 목록은 꾸밀 수 없어서) -->
+          <div class="vis-picker">
+            <select id="room-visibility" hidden>
+              <option value="PRIVATE">비공개</option>
+              <option value="PUBLIC">공개</option>
+            </select>
+            <button id="vis-btn" class="vis-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="vis-menu">
+              <span id="vis-icon" class="kind-icon private" aria-hidden="true"></span>
+              <span id="vis-label">비공개</span>
+              <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <ul id="vis-menu" class="vis-menu" role="listbox" aria-label="공개 범위" hidden>
+              <li role="option" data-value="PRIVATE" aria-selected="true">
+                <span class="kind-icon private" aria-hidden="true"></span>
+                <span><strong>비공개</strong><small>초대한 사람만 들어와요</small></span>
+              </li>
+              <li role="option" data-value="PUBLIC" aria-selected="false">
+                <span class="kind-icon public" aria-hidden="true"></span>
+                <span><strong>공개</strong><small>둘러보기에서 누구나 참여해요</small></span>
+              </li>
+            </ul>
+          </div>
           <button type="submit" aria-label="단체방 만들기">+</button>
         </form>
         <button id="browse-toggle" class="browse-toggle" type="button" aria-expanded="false"><span class="kind-icon public" aria-hidden="true"></span>공개 방 둘러보기</button>
