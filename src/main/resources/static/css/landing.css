@@ -1,0 +1,184 @@
+/* 소개 페이지 (/): 채팅 화면(app.css)과 같은 색·글꼴. 오른쪽에 실제 화면을 줄인 미리보기 */
+@import url("https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/variable/woff2/SUIT-Variable.css");
+@import url("https://hangeul.pstatic.net/hangeul_static/css/maru-buri.css");
+
+:root {
+  --mist: #eef1ec;
+  --mist-deep: #e2e7e0;
+  --paper: #ffffff;
+  --canvas: #f7f9f6;
+  --line: #d9dfd6;
+  --line-soft: #e8ece6;
+  --text: #1c2320;
+  --muted: #69736d;
+  --pine: #1f5c4f;
+  --pine-deep: #174539;
+  --pine-soft: #e0ebe6;
+  --online: #2f9a6f;
+  --marigold: #f2b632;
+  --font-ui: "SUIT Variable", "SUIT", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-display: "MaruBuri", "Nanum Myeongjo", "AppleMyungjo", serif;
+  --page: min(1120px, 100% - 48px);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--font-ui);
+  background: var(--mist);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--pine); outline-offset: 3px; border-radius: 4px; }
+[hidden] { display: none !important; }
+
+.wordmark {
+  font-family: var(--font-display); font-weight: 700; font-size: 24px; letter-spacing: -0.01em;
+  color: var(--pine); text-decoration: none;
+}
+.wordmark.small { font-size: 18px; }
+
+/* ---------- 머리줄 ---------- */
+.top {
+  width: var(--page); margin: 0 auto; padding: 22px 0;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.top-actions { display: flex; align-items: center; gap: 18px; font-size: 15px; }
+.hello { color: var(--muted); }
+.text-link { font-weight: 700; color: var(--pine); text-decoration: none; }
+.text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* ---------- 첫 화면 ---------- */
+.hero {
+  width: var(--page); margin: 0 auto; padding: 56px 0 88px;
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 64px; align-items: center;
+}
+.hero h1 {
+  margin: 0 0 22px;
+  font-family: var(--font-display); font-weight: 700;
+  font-size: clamp(28px, 3.7vw, 48px); line-height: 1.32; letter-spacing: -0.015em;
+  word-break: keep-all;
+}
+.hero h1 span { display: inline-block; } /* 한 줄씩 통째로 넘어가게 */
+.lede { margin: 0 0 34px; max-width: 34em; font-size: 17px; color: #45504a; word-break: keep-all; }
+.cta { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 50px; padding: 0 26px; border-radius: 12px;
+  font-weight: 700; font-size: 16px; text-decoration: none; border: 1px solid transparent;
+}
+.btn.primary { background: var(--pine); color: #fff; }
+.btn.primary:hover { background: var(--pine-deep); }
+.btn.ghost { background: transparent; color: var(--text); border-color: #c5cdc3; }
+.btn.ghost:hover { background: var(--mist-deep); }
+
+/* ---------- 미리보기: 채팅 화면을 줄인 모습 ---------- */
+.demo {
+  margin: 0; background: var(--canvas); border-radius: 22px; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line-soft), 0 24px 60px -24px rgba(23, 69, 57, .35);
+  font-size: 14px; line-height: 1.5;
+  transform: rotate(-1.2deg);
+}
+.demo-head {
+  display: flex; align-items: center; gap: 10px; padding: 14px 18px;
+  background: var(--paper); border-bottom: 1px solid var(--line-soft);
+}
+.demo-title { flex: 1; display: flex; flex-direction: column; }
+.demo-title strong { font-family: var(--font-display); font-size: 16px; }
+.demo-title small { font-size: 11px; color: var(--muted); }
+.demo-online {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 11px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; background: var(--paper);
+}
+.demo-online .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--online); }
+.demo-avatar {
+  width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+  display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 12px; background: #a86a2c;
+}
+.demo-avatar.square { border-radius: 9px; }
+
+.demo-body { padding: 14px 18px 8px; display: flex; flex-direction: column; gap: 6px; min-height: 270px; }
+.demo-date {
+  display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); margin: 2px 0 6px;
+}
+.demo-date::before, .demo-date::after { content: ''; flex: 1; height: 1px; background: var(--line-soft); }
+.demo-msg { display: flex; gap: 8px; max-width: 80%; }
+.demo-msg small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin: 0 0 3px 2px; }
+.demo-msg p {
+  margin: 0; padding: 8px 13px; border-radius: 6px 16px 16px 16px;
+  background: var(--paper); border: 1px solid var(--line-soft); word-break: keep-all;
+}
+.demo-msg.follow { margin-top: 4px; }
+.demo-msg.mine { align-self: flex-end; margin-top: 6px; }
+.demo-msg.mine > div { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 6px; }
+.demo-msg.mine p { background: var(--pine); border-color: var(--pine); color: #fff; border-radius: 16px 6px 16px 16px; }
+.demo-meta { display: flex; flex-direction: column; align-items: flex-end; font-size: 10px; color: #8b948e; white-space: nowrap; }
+.demo-unread { color: #b07d00; font-weight: 800; }
+.demo-typing { font-size: 11px; color: var(--muted); padding: 4px 2px 0; }
+.demo-typing::after { content: '…'; }
+.demo-composer {
+  display: flex; gap: 8px; padding: 10px 14px 12px; background: var(--paper); border-top: 1px solid var(--line-soft);
+}
+.demo-composer span {
+  flex: 1; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px;
+  color: #8b948e; background: var(--canvas); font-size: 13px;
+}
+.demo-composer b { padding: 8px 14px; border-radius: 10px; background: var(--pine); color: #fff; font-size: 13px; }
+
+/* 처음 볼 때 한 번만: 대화가 차례로 올라옴 (JS가 .wait 다음 .play를 붙임) */
+.demo.wait [data-step] { opacity: 0; }
+.demo.play [data-step] { opacity: 0; transform: translateY(6px); animation: demo-in .38s ease-out forwards; }
+.demo.play [data-step="1"] { animation-delay: .35s; }
+.demo.play [data-step="2"] { animation-delay: 1.15s; }
+.demo.play [data-step="3"] { animation-delay: 2s; }
+.demo.play [data-step="4"] { animation-delay: 2.8s; }
+@keyframes demo-in { to { opacity: 1; transform: none; } }
+
+/* ---------- 할 수 있는 것 ---------- */
+.features { background: var(--paper); border-top: 1px solid var(--line-soft); }
+.features h2, .features ul { width: var(--page); margin-inline: auto; }
+.features h2 {
+  margin-top: 0; margin-bottom: 0; padding: 64px 0 28px;
+  font-family: var(--font-display); font-weight: 700; font-size: 26px; letter-spacing: -0.01em;
+}
+.features ul {
+  list-style: none; padding: 0 0 80px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px;
+}
+.features li { border-top: 2px solid var(--pine); padding-top: 18px; }
+.features svg { width: 26px; height: 26px; color: var(--pine); }
+.features h3 { margin: 10px 0 6px; font-size: 17px; font-weight: 750; }
+.features p { margin: 0; color: #4f5a54; font-size: 15px; word-break: keep-all; }
+
+/* ---------- 바닥줄 ---------- */
+.foot {
+  width: var(--page); margin: 0 auto; padding: 26px 0 34px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  font-size: 14px; color: var(--muted);
+}
+.foot a { color: var(--pine); font-weight: 700; text-decoration: none; }
+.foot a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- 좁은 화면 ---------- */
+@media (max-width: 960px) {
+  .features ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 820px) {
+  .hero { grid-template-columns: 1fr; gap: 44px; padding: 28px 0 64px; }
+  .demo { transform: none; max-width: 480px; }
+}
+@media (max-width: 520px) {
+  :root { --page: calc(100% - 36px); }
+  .top { padding: 16px 0; }
+  .hello { display: none; }
+  .features ul { grid-template-columns: 1fr; gap: 28px; padding-bottom: 56px; }
+  .features h2 { padding-top: 48px; }
+  .btn { flex: 1; }
+  .foot { flex-direction: column; align-items: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo.wait [data-step], .demo.play [data-step] { animation: none; opacity: 1; transform: none; }
+}

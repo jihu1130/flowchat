@@ -3,190 +3,100 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FlowChat</title>
-  <link rel="stylesheet" href="css/app.css">
+  <title>flowchat — 친구, 모임과 바로 이어지는 채팅</title>
+  <meta name="description" content="1:1 채팅과 단체방, 읽음 표시와 온라인 상태까지. 친구 아이디로 찾아 바로 대화를 시작하세요.">
+  <!-- ?mock 이면 소개 없이 가짜 데이터 채팅 화면으로 (README의 /?mock 주소 유지) -->
+  <script>if (new URLSearchParams(location.search).has('mock')) location.replace('/chat.html' + location.search);</script>
+  <link rel="stylesheet" href="css/landing.css">
 </head>
 <body>
-  <!-- 닉네임 입력 (로그인 정보가 없을 때만: skip-login 모드) -->
-  <div id="nickname-modal" class="modal hidden">
-    <form id="nickname-form" class="modal-card">
-      <h2>flowchat</h2>
-      <p>채팅에서 사용할 닉네임을 입력하세요.</p>
-      <input id="nickname-input" maxlength="20" placeholder="닉네임" required autocomplete="off">
-      <button type="submit">시작하기</button>
-    </form>
-  </div>
+  <header class="top">
+    <a class="wordmark" href="/">flowchat</a>
+    <nav class="top-actions" data-when="guest">
+      <a class="text-link" href="/login">로그인</a>
+    </nav>
+    <nav class="top-actions" data-when="member" hidden>
+      <span class="hello"><span id="me-name"></span>님</span>
+      <a class="text-link" href="/chat.html">채팅 열기</a>
+    </nav>
+  </header>
 
-  <!-- 프로필 설정 -->
-  <!-- 단체방 정보: 참여자, 친구 초대, 나가기 -->
-  <div id="room-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="room-modal-title">
-    <div class="modal-card room-card">
-      <div class="modal-head">
-        <div>
-          <h2 id="room-modal-title"></h2>
-          <p id="room-modal-sub" class="room-modal-sub"></p>
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <h1><span>친구랑, 스터디 모임이랑</span> <span>지금 바로 이야기하세요</span></h1>
+        <p class="lede">1:1 채팅과 단체방, 누가 읽었는지와 누가 접속해 있는지까지 한 화면에서 보여요. 가입하고 친구 아이디로 찾으면 바로 대화를 시작할 수 있어요.</p>
+        <div class="cta" data-when="guest">
+          <a class="btn primary" href="/signup">가입하기</a>
+          <a class="btn ghost" href="/login">로그인</a>
         </div>
-        <button id="room-modal-close" class="icon-btn" type="button" aria-label="닫기">×</button>
-      </div>
-      <h3 class="section-title">참여자 <span id="room-modal-count" class="count"></span></h3>
-      <ul id="room-member-list" class="people-list"></ul>
-      <h3 class="section-title">친구 초대</h3>
-      <ul id="room-invite-list" class="people-list"></ul>
-      <button id="room-leave" class="btn ghost danger" type="button">방 나가기</button>
-    </div>
-  </div>
-
-  <div id="profile-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="profile-title">
-    <div class="modal-card profile-card">
-      <div class="modal-head">
-        <h2 id="profile-title">프로필 설정</h2>
-        <button id="profile-close" class="icon-btn" type="button" aria-label="닫기">×</button>
+        <div class="cta" data-when="member" hidden>
+          <a class="btn primary" href="/chat.html">채팅 열기</a>
+        </div>
       </div>
 
-      <section class="profile-photo">
-        <span id="profile-avatar" class="avatar xl"></span>
-        <div class="photo-actions">
-          <label class="btn secondary">
-            사진 변경
-            <input id="profile-image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
-          </label>
-          <button id="profile-image-remove" class="btn ghost" type="button">사진 삭제</button>
-          <small class="hint">PNG·JPG·GIF·WEBP, 2MB 이하</small>
+      <!-- 실제 채팅 화면을 줄인 미리보기 (장식용, 화면 읽기 프로그램은 건너뜀) -->
+      <figure class="demo" aria-hidden="true">
+        <div class="demo-head">
+          <span class="demo-avatar square">스</span>
+          <div class="demo-title">
+            <strong>스프링 스터디</strong>
+            <small>비공개 · 4명</small>
+          </div>
+          <span class="demo-online"><span class="dot"></span>3명 온라인</span>
         </div>
-      </section>
-
-      <form id="profile-form" class="stack">
-        <label class="field-label">아이디 <span id="profile-username" class="muted"></span></label>
-        <label class="field-label" for="profile-nickname">닉네임</label>
-        <input id="profile-nickname" maxlength="20" required autocomplete="off">
-        <label class="field-label" for="profile-status">상태 메시지</label>
-        <input id="profile-status" maxlength="60" placeholder="예: 공부 중 📚" autocomplete="off">
-        <button class="btn primary" type="submit">저장</button>
-      </form>
-
-      <details class="password-box">
-        <summary>비밀번호 변경</summary>
-        <form id="password-form" class="stack">
-          <input id="pw-current" type="password" placeholder="현재 비밀번호" autocomplete="current-password" required>
-          <input id="pw-new" type="password" placeholder="새 비밀번호 (8자 이상)" minlength="8" autocomplete="new-password" required>
-          <input id="pw-confirm" type="password" placeholder="새 비밀번호 확인" minlength="8" autocomplete="new-password" required>
-          <button class="btn secondary" type="submit">비밀번호 변경</button>
-        </form>
-      </details>
-
-      <button id="logout-btn" class="btn ghost danger" type="button">로그아웃</button>
-    </div>
-  </div>
-
-  <div class="app">
-    <aside class="sidebar">
-      <header class="sidebar-header">
-        <h1>flowchat</h1>
-        <a id="admin-link" class="admin-link" href="/admin" title="관리자 페이지" hidden>관리</a>
-        <button id="me-btn" class="me-btn" type="button" title="프로필 설정">
-          <span id="me-avatar" class="avatar sm"></span>
-          <span id="me-name" class="me-name"></span>
-        </button>
-      </header>
-
-      <nav class="tabs" role="tablist">
-        <button id="tab-chats" class="tab active" type="button" role="tab" aria-selected="true">채팅</button>
-        <button id="tab-friends" class="tab" type="button" role="tab" aria-selected="false">
-          친구 <span id="request-badge" class="tab-badge" hidden></span>
-        </button>
-      </nav>
-
-      <!-- 채팅 탭 -->
-      <section id="panel-chats" class="panel">
-        <form id="room-form" class="room-form">
-          <input id="room-input" maxlength="30" placeholder="새 단체방 이름" required autocomplete="off">
-          <select id="room-visibility" class="visibility-select" aria-label="공개 범위"
-                  title="비공개: 초대한 사람만 / 공개: 둘러보기에서 누구나 참여">
-            <option value="PRIVATE">비공개</option>
-            <option value="PUBLIC">공개</option>
-          </select>
-          <button type="submit" aria-label="단체방 만들기">+</button>
-        </form>
-        <button id="browse-toggle" class="browse-toggle" type="button" aria-expanded="false"><span class="kind-icon public" aria-hidden="true"></span>공개 방 둘러보기</button>
-        <div id="browse-panel" class="browse-panel" hidden>
-          <form id="browse-form" class="room-form">
-            <input id="browse-input" maxlength="30" placeholder="공개 방 이름 검색" autocomplete="off">
-            <button type="submit" aria-label="공개 방 검색">⌕</button>
-          </form>
-          <ul id="browse-list" class="people-list browse-list"></ul>
+        <div class="demo-body">
+          <div class="demo-date">오늘</div>
+          <div class="demo-msg theirs" data-step="1">
+            <span class="demo-avatar" style="background:#2f6f62">민</span>
+            <div><small>민수</small><p>이번 주 스터디 언제 할까요?</p></div>
+          </div>
+          <div class="demo-msg theirs follow" data-step="2">
+            <span class="demo-avatar" style="background:#665a96">서</span>
+            <div><small>서연</small><p>저는 목요일 저녁이 좋아요</p></div>
+          </div>
+          <div class="demo-msg mine" data-step="3">
+            <div><p>좋아요, 목요일 8시에 봬요</p><span class="demo-meta"><b class="demo-unread">1</b>오후 9:12</span></div>
+          </div>
+          <div class="demo-typing" data-step="4">민수님이 입력 중</div>
         </div>
-        <ul id="room-list" class="room-list"></ul>
-      </section>
+        <div class="demo-composer"><span>메시지 입력</span><b>전송</b></div>
+      </figure>
+    </section>
 
-      <!-- 친구 탭 -->
-      <section id="panel-friends" class="panel" hidden>
-        <form id="friend-search-form" class="room-form">
-          <input id="friend-search-input" maxlength="20" placeholder="친구 아이디로 검색" required autocomplete="off">
-          <button type="submit" aria-label="검색">⌕</button>
-        </form>
-        <div id="friend-search-result"></div>
+    <section class="features" aria-labelledby="features-title">
+      <h2 id="features-title">이런 걸 할 수 있어요</h2>
+      <ul>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.6-3.3 3.2-5.5 6.5-5.5s5.9 2.2 6.5 5.5"/><path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.4c2 .8 3.2 2.6 3.5 5.1"/></g></svg>
+          <h3>둘이서, 여럿이서</h3>
+          <p>친구와 1:1로 이야기하거나 단체방을 만들어 초대하세요. 공개 방은 둘러보기에서 누구나 찾아 들어올 수 있어요.</p>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12.5l4.5 4.5L17 7.5"/><path d="M12.5 16l1 1L21 9.5"/></g></svg>
+          <h3>누가 읽었는지</h3>
+          <p>1:1 방에서는 상대가 읽은 메시지에 ‘읽음’이, 단체방에서는 아직 안 읽은 사람 수가 보여요.</p>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="8"/></g></svg>
+          <h3>지금 누가 있는지</h3>
+          <p>방 참여자 중 앱을 열어 둔 사람은 초록 점으로 표시돼요. 상대가 입력 중이면 그것도 보여요.</p>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/></svg>
+          <h3>사진과 파일</h3>
+          <p>끌어다 놓거나 붙여 넣으면 바로 보내져요. 보낸 메시지는 고치거나 지울 수 있어요.</p>
+        </li>
+      </ul>
+    </section>
+  </main>
 
-        <div class="friend-lists">
-          <h3 class="section-title">받은 요청 <span id="received-count" class="count"></span></h3>
-          <ul id="received-list" class="people-list"></ul>
+  <footer class="foot">
+    <span class="wordmark small">flowchat</span>
+    <span data-when="guest">처음이라면 <a href="/signup">가입하기</a></span>
+    <span data-when="member" hidden><a href="/chat.html">채팅으로 돌아가기</a></span>
+  </footer>
 
-          <h3 class="section-title">보낸 요청 <span id="sent-count" class="count"></span></h3>
-          <ul id="sent-list" class="people-list"></ul>
-
-          <h3 class="section-title">친구 <span id="friend-count" class="count"></span></h3>
-          <ul id="friend-list" class="people-list"></ul>
-        </div>
-      </section>
-    </aside>
-
-    <main class="chat">
-      <header class="chat-header">
-        <button id="back" class="back" aria-label="목록으로">‹</button>
-        <span id="room-avatar" class="avatar sm" hidden></span>
-        <div class="room-heading">
-          <h2 id="room-title">채팅방을 선택하세요</h2>
-          <p id="room-subtitle" class="room-subtitle" hidden></p>
-        </div>
-        <button id="room-info-btn" class="room-info-btn" type="button" hidden title="참여자 · 초대 · 나가기">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.6-3.3 3.2-5.5 6.5-5.5s5.9 2.2 6.5 5.5"/><path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.4c2 .8 3.2 2.6 3.5 5.1"/></g></svg>
-          <span id="room-member-count">0</span>
-        </button>
-        <div class="members">
-          <button id="members-btn" class="members-btn" type="button" hidden
-                  aria-haspopup="true" aria-expanded="false" title="참여자 온라인 상태">
-            <span class="dot"></span><span><span id="members-count">0</span>명 온라인</span>
-          </button>
-          <ul id="members-list" class="members-list" hidden></ul>
-        </div>
-        <span id="conn-status" class="status off">연결 안 됨</span>
-      </header>
-
-      <section id="messages" class="messages">
-        <div class="empty">왼쪽에서 채팅방을 고르거나, 친구 탭에서 1:1 채팅을 시작해 보세요.</div>
-      </section>
-
-      <div id="typing-indicator" class="typing-indicator" aria-live="polite" hidden></div>
-      <div id="edit-banner" class="edit-banner" hidden>
-        <div class="edit-banner-text">
-          <strong>메시지 수정</strong>
-          <span id="edit-preview" class="edit-preview"></span>
-        </div>
-        <button id="edit-cancel" class="edit-cancel" type="button" aria-label="수정 취소" title="수정 취소 (Esc)">✕</button>
-      </div>
-      <form id="message-form" class="composer" hidden>
-        <button id="attach-btn" class="attach-btn" type="button" aria-label="사진·파일 보내기" title="사진·파일 보내기 (10MB 이하, 붙여넣기·끌어다 놓기도 돼요)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/></svg></button>
-        <input id="attach-input" type="file" hidden>
-        <textarea id="message-input" rows="1" placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
-        <span id="char-over" class="char-over" role="status" aria-live="polite" hidden></span>
-        <button id="send-btn" type="submit">전송</button>
-      </form>
-    </main>
-  </div>
-
-  <div id="toast" class="toast hidden"></div>
-
-  <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
-  <script src="js/api.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/landing.js"></script>
 </body>
 </html>
