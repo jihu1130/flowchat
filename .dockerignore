@@ -1,0 +1,16 @@
+# 이미지 빌드에 필요 없는 것 / 들어가면 안 되는 것
+.git
+.github
+.gradle
+.idea
+.claude
+build
+out
+uploads
+*.iml
+.env
+.env.*
+!.env.example
+
+# 비밀 설정은 이미지에 굽지 않음 (실행할 때 환경 변수로 전달)
+src/main/resources/application-secret.yaml

@@ -1,0 +1,48 @@
+# FlowChat + MySQL 한 번에 실행
+#   1) cp .env.example .env   → .env 의 비밀번호를 바꾸기
+#   2) docker compose up -d --build
+#   3) http://localhost:8888  (관리자: admin / .env 의 ADMIN_PASSWORD)
+# 끄기: docker compose down   (DB와 업로드 파일은 볼륨에 남음, 모두 지우려면 down -v)
+
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?.env 에 MYSQL_ROOT_PASSWORD 를 설정하세요}
+      MYSQL_DATABASE: flowchat
+      MYSQL_USER: flowchat
+      MYSQL_PASSWORD: ${DB_PASSWORD:?.env 에 DB_PASSWORD 를 설정하세요}
+      TZ: Asia/Seoul
+    # 한글/이모지 저장 (utf8mb4)
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # DB는 앱에서만 접속 (밖으로 포트를 열지 않음)
+
+  app:
+    build: .
+    image: flowchat:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy # DB가 준비된 뒤에 앱 시작
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/flowchat?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      SPRING_DATASOURCE_USERNAME: flowchat
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      APP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?.env 에 ADMIN_PASSWORD 를 설정하세요}
+      SPRING_JPA_SHOW_SQL: "false"
+    ports:
+      - "${APP_PORT:-8888}:8888"
+    volumes:
+      - uploads:/app/uploads
+
+volumes:
+  db-data:
+  uploads:

@@ -37,3 +37,48 @@ jobs:
         with:
           name: test-report
           path: build/reports/tests/test
+
+  # Docker 이미지가 빌드되고, MySQL과 함께 실제로 떠서 관리자 로그인까지 되는지 확인
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: 코드 가져오기
+        uses: actions/checkout@v4
+
+      - name: 예시 설정으로 .env 만들기
+        run: cp .env.example .env
+
+      - name: 이미지 빌드 + MySQL과 함께 실행
+        run: docker compose up -d --build
+
+      - name: 앱이 뜰 때까지 기다리기 (최대 3분)
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fs -o /dev/null http://localhost:8888/login; then echo "앱 준비 완료 (${i}회)"; exit 0; fi
+            sleep 2
+          done
+          echo "앱이 시작되지 않음"; exit 1
+
+      - name: 관리자로 로그인해서 /admin 열기
+        run: |
+          set -e
+          jar=$(mktemp)
+          csrf=$(curl -fs -c "$jar" http://localhost:8888/login | grep -o 'name="_csrf"[^>]*value="[^"]*"' | sed 's/.*value="//;s/"//')
+          location=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$jar" -c "$jar" \
+            --data-urlencode "username=admin" --data-urlencode "password=change-me-admin" \
+            --data-urlencode "_csrf=$csrf" http://localhost:8888/login)
+          echo "로그인 후 이동: $location"
+          test "$location" = "http://localhost:8888/"
+          curl -fs -b "$jar" http://localhost:8888/api/me | tee /dev/stderr | grep -q '"role":"ADMIN"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" http://localhost:8888/admin)" = "200"
+          echo "관리자 로그인 + /admin 확인 완료"
+
+      - name: 실패하면 로그 보기
+        if: failure()
+        run: docker compose logs --no-color --tail=200
+
+      - name: 정리
+        if: always()
+        run: docker compose down -v

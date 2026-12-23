@@ -42,3 +42,6 @@ application-secret.yaml
 ### 사용자가 올린 파일 (프로필 사진 등) ###
 /uploads/
 .claude/
+
+### docker compose 비밀번호 ###
+.env
