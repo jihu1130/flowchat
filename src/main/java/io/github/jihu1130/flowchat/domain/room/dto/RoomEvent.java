@@ -1,17 +1,28 @@
 package io.github.jihu1130.flowchat.domain.room.dto;
 
 /**
- * 채팅방 목록 변경 알림. /topic/rooms 구독자 전원에게 전송.
- * - 생성: { "type": "ROOM_CREATED", "roomId": 1, "room": { id, name, ownerId, createdAt } }
- * - 삭제: { "type": "ROOM_DELETED", "roomId": 1, "room": null }
+ * 채팅 목록 변경 알림. 방 참여자에게만 /user/queue/rooms 로 전송 (다른 사람은 방이 있는지도 모름).
+ * - ROOM_CREATED:    내 목록에 방이 생김 (만들었거나, 초대받았거나, 참여함)  room = 방 정보
+ * - ROOM_DELETED:    방이 삭제됨
+ * - ROOM_REMOVED:    내가 방에서 나갔거나 내보내짐 → 내 목록에서 빼고, 보고 있었다면 닫기
+ * - MEMBERS_CHANGED: 참여자가 바뀜  memberCount, ownerId = 바뀐 값
+ * actorId: 이 일을 한 회원 (내가 한 일이면 프론트가 "초대됐어요" 같은 안내를 띄우지 않음)
  */
-public record RoomEvent(String type, Long roomId, RoomResponse room) {
+public record RoomEvent(String type, Long roomId, RoomResponse room, Long memberCount, Long ownerId, Long actorId) {
 
-    public static RoomEvent created(RoomResponse room) {
-        return new RoomEvent("ROOM_CREATED", room.id(), room);
+    public static RoomEvent created(RoomResponse room, Long actorId) {
+        return new RoomEvent("ROOM_CREATED", room.id(), room, null, null, actorId);
     }
 
     public static RoomEvent deleted(Long roomId) {
-        return new RoomEvent("ROOM_DELETED", roomId, null);
+        return new RoomEvent("ROOM_DELETED", roomId, null, null, null, null);
+    }
+
+    public static RoomEvent removed(Long roomId, Long actorId) {
+        return new RoomEvent("ROOM_REMOVED", roomId, null, null, null, actorId);
+    }
+
+    public static RoomEvent membersChanged(Long roomId, long memberCount, Long ownerId) {
+        return new RoomEvent("MEMBERS_CHANGED", roomId, null, memberCount, ownerId, null);
     }
 }

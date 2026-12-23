@@ -42,7 +42,7 @@ class ChatRoomServiceTest {
     @Test
     @DisplayName("방을 만들면 만든 사람이 owner로 저장되고 이름 공백은 제거된다")
     void create() {
-        RoomResponse room = chatRoomService.create(new RoomCreateRequest("  스터디  "), "owner");
+        RoomResponse room = chatRoomService.create(new RoomCreateRequest("  스터디  "), "owner").room();
 
         assertThat(room.id()).isNotNull();
         assertThat(room.name()).isEqualTo("스터디");
@@ -52,11 +52,11 @@ class ChatRoomServiceTest {
     @Test
     @DisplayName("방 목록은 최신순으로 정렬된다")
     void findAll_newestFirst() throws InterruptedException {
-        chatRoomService.create(new RoomCreateRequest("첫번째"), "owner");
+        chatRoomService.create(new RoomCreateRequest("첫번째"), "owner").room();
         Thread.sleep(5); // createdAt이 확실히 다르도록
-        chatRoomService.create(new RoomCreateRequest("두번째"), "owner");
+        chatRoomService.create(new RoomCreateRequest("두번째"), "owner").room();
 
-        List<String> names = chatRoomService.findAll().stream().map(RoomResponse::name).toList();
+        List<String> names = chatRoomService.findAll("owner").stream().map(RoomResponse::name).toList();
 
         assertThat(names).containsExactly("두번째", "첫번째");
     }
@@ -64,7 +64,7 @@ class ChatRoomServiceTest {
     @Test
     @DisplayName("방장은 방을 삭제할 수 있고, 방의 메시지도 함께 삭제된다")
     void delete_byOwner() {
-        RoomResponse room = chatRoomService.create(new RoomCreateRequest("지울방"), "owner");
+        RoomResponse room = chatRoomService.create(new RoomCreateRequest("지울방"), "owner").room();
         chatMessageService.send("owner", new ChatSendRequest(room.id(), "안녕"));
         chatMessageService.send("guest", new ChatSendRequest(room.id(), "반가워요"));
 
@@ -77,11 +77,12 @@ class ChatRoomServiceTest {
     @Test
     @DisplayName("방장이 아니면 방을 삭제할 수 없다")
     void delete_byOtherMember() {
-        RoomResponse room = chatRoomService.create(new RoomCreateRequest("남의방"), "owner");
+        RoomResponse room = chatRoomService.create(RoomCreateRequest.publicRoom("남의방"), "owner").room();
+        chatRoomService.join(room.id(), "guest");
 
         assertThatThrownBy(() -> chatRoomService.delete(room.id(), "guest"))
                 .isInstanceOf(AccessDeniedException.class)
-                .hasMessage("방을 만든 사람만 삭제할 수 있습니다");
+                .hasMessage("방장만 삭제할 수 있습니다");
         assertThat(chatRoomRepository.existsById(room.id())).isTrue();
     }
 

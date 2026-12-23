@@ -21,6 +21,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final StompAuthorizationInterceptor authorizationInterceptor;
+    private final RoomSubscriptionGuard roomSubscriptionGuard;
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
@@ -39,9 +40,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.setUserDestinationPrefix("/user");
     }
 
-    /** 클라이언트가 보내는 SEND/SUBSCRIBE 권한 검사 */
+    /** 클라이언트가 보내는 SEND/SUBSCRIBE 권한 검사 (통과한 SUBSCRIBE는 나간 방 차단도 해제) */
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(authorizationInterceptor);
+        registration.interceptors(authorizationInterceptor, roomSubscriptionGuard);
+    }
+
+    /** 서버가 보내는 프레임: 나가거나 내보내진 방의 실시간 메시지는 버림 */
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(roomSubscriptionGuard);
     }
 }

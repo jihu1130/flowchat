@@ -52,27 +52,44 @@
 ## 채팅방
 
 방 종류 `type`
-- `GROUP`: 공개 채팅방. 모두에게 보이고, 만든 사람만 삭제
-- `DIRECT`: 친구와의 1:1 비공개 방. **두 참여자에게만** 보이고 읽고 쓸 수 있음. 두 참여자 누구나 삭제
-  - 참여자가 아니면 메시지/접속자/읽음/삭제 모두 **404** (방이 있는지조차 알 수 없게)
+- `GROUP`: 단체방. **참여자만** 메시지를 보고 쓸 수 있음. 공개 범위 `visibility`
+  - `PRIVATE`(비공개, 기본값): 참여자가 초대한 사람만. 다른 사람에게는 목록·둘러보기·접근 모두 **404** (방이 있는지조차 알 수 없게)
+  - `PUBLIC`(공개): 둘러보기에 이름·인원만 보이고 누구나 **참여** 가능. 참여 전에는 메시지/접속자/읽음 **403**
+  - 관리자는 공개 방을 참여 없이 볼 수 있음(관리용). 메시지를 보내려면 참여해야 함. 비공개 방은 관리자도 못 봄
+- `DIRECT`: 친구와의 1:1 방. **두 참여자에게만** 보이고 읽고 쓸 수 있음 (아니면 404). 두 참여자 누구나 삭제
 
 ### 채팅방 목록
-`GET /api/rooms` — 공개 방 전부 + 내 1:1 방 (최신순)
+`GET /api/rooms` — **내가 참여한** 단체방 + 내 1:1 방 (최신순)
 ```json
 [
-  { "id": 1, "name": "자유채팅", "type": "GROUP", "ownerId": 3, "partner": null,
-    "createdAt": "2026-12-21T19:00:00", "unreadCount": 2 },
-  { "id": 7, "name": "1:1", "type": "DIRECT", "ownerId": 3,
+  { "id": 1, "name": "자유채팅", "type": "GROUP", "visibility": "PUBLIC", "ownerId": 3, "partner": null,
+    "memberCount": 12, "createdAt": "2026-12-21T19:00:00", "unreadCount": 2 },
+  { "id": 7, "name": "1:1", "type": "DIRECT", "visibility": "PRIVATE", "ownerId": 3,
     "partner": { "id": 5, "username": "minsu", "nickname": "민수", "statusMessage": null, "profileImageUrl": null },
-    "createdAt": "...", "unreadCount": 0 }
+    "memberCount": 2, "createdAt": "...", "unreadCount": 0 }
 ]
 ```
 - `partner`: 1:1 방에서 **보는 사람 기준** 상대 회원 → 프론트는 이 닉네임을 방 이름으로 표시
+- `ownerId`: 방장 (방장이 나가면 가장 먼저 들어온 참여자에게 넘어감)
 - `unreadCount`: 요청한 회원 기준 안 읽은 메시지 수 (남이 보낸 것만, 내가 읽은 위치 이후). 알림에 담긴 방은 0
 
-### 공개 채팅방 만들기
-`POST /api/rooms` 요청: `{ "name": "스터디" }` (1~30자) → `201` + 생성된 방
-→ 모두에게 `/topic/rooms` 로 `ROOM_CREATED`
+### 단체방 만들기
+`POST /api/rooms` 요청: `{ "name": "스터디", "visibility": "PRIVATE", "inviteIds": [5, 8] }` → `201` + 생성된 방
+- `name` 1~30자, `visibility` 생략 시 비공개, `inviteIds`(선택): 함께 초대할 **내 친구** id (친구가 아니면 403)
+- 만든 사람이 방장이자 첫 참여자. 초대된 친구에게 `/user/queue/rooms` 로 `ROOM_CREATED`
+
+### 공개 방 둘러보기 / 참여
+- `GET /api/rooms/public?query=` → 아직 참여하지 않은 공개 방 (이름 검색, 최신순 최대 50개)
+  `[{ "id": 1, "name": "자유채팅", "memberCount": 12, "ownerNickname": "지후", "createdAt": "..." }]` (메시지 내용은 없음)
+- `POST /api/rooms/{roomId}/join` → 참여 후 방 정보. 비공개 방·1:1 방은 404. 이미 참여했으면 그대로 200
+
+### 참여자 · 초대 · 내보내기 · 나가기 (단체방)
+- `GET /api/rooms/{roomId}/members` → `[{ "id", "username", "nickname", "profileImageUrl", "owner": true, "joinedAt" }]` (들어온 순)
+- `POST /api/rooms/{roomId}/members` 요청: `{ "friendIds": [5] }` → 참여자 누구나 **자기 친구**를 초대 (친구가 아니면 403, 이미 참여한 사람은 건너뜀)
+- `DELETE /api/rooms/{roomId}/members/{memberId}` → `204` 방장만 (아니면 403, 나 자신은 400)
+- `POST /api/rooms/{roomId}/leave` → `204`. 방장이 나가면 가장 먼저 들어온 참여자가 방장, **마지막 사람이 나가면 방 삭제**
+- 나가거나 내보내진 사람: 목록에서 방이 빠지고(`ROOM_REMOVED`), 열어 둔 화면에도 그 방 실시간 메시지가 더 가지 않음.
+  남은 참여자에게는 `MEMBERS_CHANGED`
 
 ### 1:1 채팅방 열기
 `POST /api/rooms/direct` 요청: `{ "friendId": 5 }`
@@ -82,9 +99,9 @@
 
 ### 채팅방 삭제
 `DELETE /api/rooms/{roomId}` → `204`
-- 공개 방: 만든 사람 또는 관리자 (아니면 403) / 1:1 방: 두 참여자 (관리자도 불가) / 없거나 볼 수 없는 방: 404
-- 방의 메시지와 읽음 기록도 함께 삭제
-- 공개 방은 모두에게 `/topic/rooms`, 1:1 방은 두 참여자에게만 `/user/queue/rooms` 로 `ROOM_DELETED`
+- 단체방: 방장 (공개 방은 관리자도) — 아니면 403 / 1:1 방: 두 참여자 (관리자도 불가) / 없거나 볼 수 없는 방: 404
+- 방의 메시지·첨부·읽음·참여 기록도 함께 삭제
+- 참여자들에게만 `/user/queue/rooms` 로 `ROOM_DELETED`
 
 ### 읽음 처리
 `PUT /api/rooms/{roomId}/read` 요청: `{ "messageId": 42 }` → `204`
@@ -173,13 +190,14 @@
 | SEND | `/app/chat.typing` | 입력 중 알림 `{"roomId":1,"typing":true}` — 입력하는 동안 3초마다, 멈추거나 전송하면 `typing:false` |
 | SUBSCRIBE | `/user/queue/account` | 나에게만: 정지/권한 변경으로 로그아웃됨 `{ "type": "SIGNED_OUT", "reason" }` |
 | SUBSCRIBE | `/topic/rooms/{roomId}/typing` | `{"roomId":1,"memberId":7,"nickname":"민수","typing":true}` — 5초간 소식 없으면 멈춘 것으로 간주. 1:1 방은 참여자만 |
-| SUBSCRIBE | `/topic/rooms` | 공개 방 생성/삭제 + 공개 방 새 메시지 알림 |
-| SUBSCRIBE | `/user/queue/rooms` | **나에게만**: 내 1:1 방 생성/삭제 + 1:1 방 새 메시지 알림 |
+| SUBSCRIBE | `/user/queue/rooms` | **나에게만**: 내 목록의 방 생김/삭제/나감, 참여자 변경, 새 메시지 알림 (참여한 방만) |
 | SUBSCRIBE | `/user/queue/friends` | **나에게만**: 친구 알림 |
 
 서버가 막는 것 (위반 시 STOMP ERROR 프레임)
 - `SEND`는 `/app/**` 만 허용 → 브로커 경로(`/topic/...`)로 직접 보내 저장/권한 검사 없이 가짜 메시지를 뿌리는 것 차단
-- 참여자가 아닌 1:1 방의 `/topic/rooms/{id}`, `/topic/rooms/{id}/presence`, `/topic/rooms/{id}/typing` 구독
+- 참여하지 않은 방(1:1 방, 단체방 모두)의 `/topic/rooms/{id}`, `/topic/rooms/{id}/presence`, `/topic/rooms/{id}/typing` 구독
+- 참여하지 않은 방으로 메시지·입력 중 보내기 (관리자도 참여해야 보낼 수 있음)
+- 나가거나 내보내진 뒤에도 남아 있는 옛 구독으로 가는 그 방 프레임 (서버가 보내지 않음, 다시 참여해 구독하면 풀림)
 - `/queue/**` 직접 구독 (개인 알림은 `/user/queue/**` 로만)
 
 알림 형태
@@ -189,10 +207,12 @@
   { "type": "MESSAGE_UPDATED", "message": { ...바뀐 메시지... } }
   { "type": "MESSAGE_DELETED", "message": { ..."deleted": true, "content": ""... } }   ← 화면에서 그 메시지를 빼면 됨
   ```
-- 방 목록 알림 (`/topic/rooms`, `/user/queue/rooms` 공통)
+- 방 목록 알림 (`/user/queue/rooms`, 참여자에게만)
   ```json
-  { "type": "ROOM_CREATED", "roomId": 5, "room": { ...방 목록 항목과 같은 형태... } }
+  { "type": "ROOM_CREATED", "roomId": 5, "room": { ...방 목록 항목과 같은 형태... } }   ← 만들었거나 초대받았거나 참여함
   { "type": "ROOM_DELETED", "roomId": 5, "room": null }
+  { "type": "ROOM_REMOVED", "roomId": 5 }                                  ← 내가 나갔거나 내보내짐
+  { "type": "MEMBERS_CHANGED", "roomId": 5, "memberCount": 4, "ownerId": 3 }
   { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3 }
   ```
   `MESSAGE_CREATED`는 내용 없이 "어느 방에 누가 보냈는지"만 알려 줌 → 보고 있지 않은 방의 안 읽은 수를 1 올리는 데 사용

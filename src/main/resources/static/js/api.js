@@ -63,7 +63,16 @@
 
     // ----- 채팅방 -----
     getRooms: () => request('GET', '/api/rooms'),
-    createRoom: (name) => request('POST', '/api/rooms', { name }),
+    /** 단체방 만들기. visibility: PUBLIC | PRIVATE, inviteIds: 함께 초대할 친구 id */
+    createRoom: (name, visibility = 'PRIVATE', inviteIds = []) => request('POST', '/api/rooms', { name, visibility, inviteIds }),
+    /** 둘러보기: 아직 참여하지 않은 공개 방 [{ id, name, memberCount, ownerNickname, createdAt }] */
+    browseRooms: (query) => request('GET', `/api/rooms/public${query ? `?query=${encodeURIComponent(query)}` : ''}`),
+    joinRoom: (roomId) => request('POST', `/api/rooms/${roomId}/join`),
+    leaveRoom: (roomId) => request('POST', `/api/rooms/${roomId}/leave`),
+    /** 참여자 [{ id, username, nickname, profileImageUrl, owner, joinedAt }] */
+    getRoomMembers: (roomId) => request('GET', `/api/rooms/${roomId}/members`),
+    inviteToRoom: (roomId, friendIds) => request('POST', `/api/rooms/${roomId}/members`, { friendIds }),
+    kickMember: (roomId, memberId) => request('DELETE', `/api/rooms/${roomId}/members/${memberId}`),
     /** 친구와의 1:1 방 열기 (있으면 기존 방) */
     openDirect: (friendId) => request('POST', '/api/rooms/direct', { friendId }),
     deleteRoom: (roomId) => request('DELETE', `/api/rooms/${roomId}`),
@@ -111,9 +120,7 @@
       return {
         /** 방의 새 메시지 */
         subscribe: (roomId, onMessage) => sub(`/topic/rooms/${roomId}`, onMessage),
-        /** 공개 방 생성/삭제, 공개 방 새 메시지 알림 */
-        subscribeRoomList: (onEvent) => sub('/topic/rooms', onEvent),
-        /** 나에게만 오는 방 알림 (1:1 방 생성/삭제, 1:1 방 새 메시지) */
+        /** 나에게만 오는 방 알림 (내 목록에 방 생김/삭제/나감, 참여자 변경, 새 메시지) */
         subscribeMyRooms: (onEvent) => sub('/user/queue/rooms', onEvent),
         /** 나에게만 오는 친구 알림 */
         subscribeFriends: (onEvent) => sub('/user/queue/friends', onEvent),
@@ -154,8 +161,8 @@
     sent: [],
     rooms: [
       { id: 3, name: '1:1', type: 'DIRECT', ownerId: 7, partner: people[7], createdAt: now(), unreadCount: 1 },
-      { id: 2, name: '스프링 스터디', type: 'GROUP', ownerId: 7, partner: null, createdAt: now(), unreadCount: 3 },
-      { id: 1, name: '자유채팅', type: 'GROUP', ownerId: MOCK_ME, partner: null, createdAt: now(), unreadCount: 0 },
+      { id: 2, name: '스프링 스터디', type: 'GROUP', visibility: 'PUBLIC', memberCount: 3, ownerId: 7, partner: null, createdAt: now(), unreadCount: 3 },
+      { id: 1, name: '자유채팅', type: 'GROUP', visibility: 'PRIVATE', memberCount: 2, ownerId: MOCK_ME, partner: null, createdAt: now(), unreadCount: 0 },
     ],
     messages: [
       { id: 1, roomId: 1, senderId: 7, sender: '민수', content: '안녕하세요!', sentAt: '2026-12-20T21:10:00' },
@@ -241,12 +248,18 @@
     removeFriend: (friendId) => { db.friends = db.friends.filter((id) => id !== friendId); return delay(null); },
 
     getRooms: () => delay(db.rooms),
-    createRoom: (name) => {
-      const room = { id: ++seq, name, type: 'GROUP', ownerId: MOCK_ME, partner: null, createdAt: now(), unreadCount: 0 };
+    createRoom: (name, visibility = 'PRIVATE') => {
+      const room = { id: ++seq, name, type: 'GROUP', visibility, ownerId: MOCK_ME, partner: null, memberCount: 1, createdAt: now(), unreadCount: 0 };
       db.rooms.unshift(room);
       setTimeout(() => roomListListeners.forEach((fn) => fn({ type: 'ROOM_CREATED', roomId: room.id, room: structuredClone(room) })), 100);
       return delay(room);
     },
+    browseRooms: () => delay([]),
+    joinRoom: (roomId) => fail('목업에서는 지원하지 않아요', 400),
+    leaveRoom: (roomId) => { db.rooms = db.rooms.filter((r) => r.id !== roomId); return delay(null); },
+    getRoomMembers: () => delay([{ id: MOCK_ME, username: db.me.username, nickname: db.me.nickname, profileImageUrl: null, owner: true }]),
+    inviteToRoom: (roomId) => delay(db.rooms.find((r) => r.id === roomId)),
+    kickMember: () => delay(null),
     openDirect: (friendId) => {
       let room = db.rooms.find((r) => r.type === 'DIRECT' && r.partner?.id === friendId);
       if (!room) {
@@ -306,10 +319,6 @@
         subscribe(roomId, onMessage) {
           (listeners[roomId] ||= new Set()).add(onMessage);
           return () => listeners[roomId].delete(onMessage);
-        },
-        subscribeRoomList(onEvent) {
-          roomListListeners.add(onEvent);
-          return () => roomListListeners.delete(onEvent);
         },
         subscribeMyRooms: () => () => {},
         subscribeFriends: () => () => {},

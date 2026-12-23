@@ -9,7 +9,13 @@
     tabChats: $('tab-chats'), tabFriends: $('tab-friends'), requestBadge: $('request-badge'),
     panelChats: $('panel-chats'), panelFriends: $('panel-friends'),
     adminLink: $('admin-link'),
-    roomForm: $('room-form'), roomInput: $('room-input'), roomList: $('room-list'),
+    roomForm: $('room-form'), roomInput: $('room-input'), roomList: $('room-list'), roomVisibility: $('room-visibility'),
+    browseToggle: $('browse-toggle'), browsePanel: $('browse-panel'), browseForm: $('browse-form'),
+    browseInput: $('browse-input'), browseList: $('browse-list'),
+    roomInfoBtn: $('room-info-btn'), roomMemberCount: $('room-member-count'),
+    roomModal: $('room-modal'), roomModalTitle: $('room-modal-title'), roomModalSub: $('room-modal-sub'),
+    roomModalClose: $('room-modal-close'), roomModalCount: $('room-modal-count'),
+    roomMemberList: $('room-member-list'), roomInviteList: $('room-invite-list'), roomLeave: $('room-leave'),
     searchForm: $('friend-search-form'), searchInput: $('friend-search-input'), searchResult: $('friend-search-result'),
     receivedList: $('received-list'), sentList: $('sent-list'), friendList: $('friend-list'),
     receivedCount: $('received-count'), sentCount: $('sent-count'), friendCount: $('friend-count'),
@@ -362,10 +368,12 @@
   // ---------- 채팅방 목록 ----------
   const isDirect = (room) => room.type === 'DIRECT';
   const roomName = (room) => (isDirect(room) ? (room.partner?.nickname ?? '알 수 없음') : room.name);
-  /** 삭제 가능: 1:1 방은 참여자 누구나, 공개 방은 만든 사람 */
   const isAdmin = () => state.me?.role === 'ADMIN';
-  // 1:1 방은 참여자, 공개 방은 만든 사람 또는 관리자
-  const canDelete = (room) => isDirect(room) || (myId() != null && room.ownerId === myId()) || isAdmin();
+  const isPublicRoom = (room) => !isDirect(room) && room.visibility === 'PUBLIC';
+  /** 목록의 삭제 버튼: 1:1 방은 참여자 누구나, 단체방은 방장 */
+  const canDelete = (room) => isDirect(room) || (myId() != null && room.ownerId === myId());
+  const roomKindText = (room) => isDirect(room) ? '1:1 채팅'
+    : `${isPublicRoom(room) ? '🌐 공개' : '🔒 비공개'} · ${room.memberCount ?? 1}명`;
 
   /** 브라우저 탭 제목에 전체 안 읽은 수: "(3) FlowChat" */
   function updateTitle() {
@@ -385,6 +393,13 @@
       isDirect(room) ? avatar(roomName(room), room.partner?.profileImageUrl) : avatar(room.name, null, 'square'),
       name,
     );
+    if (!isDirect(room)) {
+      const kind = document.createElement('span');
+      kind.className = 'room-kind';
+      kind.textContent = isPublicRoom(room) ? '🌐' : '🔒';
+      kind.title = `${isPublicRoom(room) ? '공개' : '비공개'} · ${room.memberCount ?? 1}명`;
+      name.after(kind);
+    }
 
     // 안 읽은 메시지 수 (지금 보고 있는 방은 표시 안 함)
     const unread = state.currentRoom?.id === room.id ? 0 : (room.unreadCount || 0);
@@ -421,12 +436,12 @@
     const group = state.rooms.filter((r) => !isDirect(r));
     const items = [];
     if (direct.length) items.push(sectionTitle('1:1 채팅'), ...direct.map(roomItem));
-    items.push(sectionTitle('공개 채팅방'));
+    items.push(sectionTitle('단체 채팅'));
     if (group.length) items.push(...group.map(roomItem));
     else {
       const li = document.createElement('li');
       li.className = 'empty-rooms';
-      li.textContent = '아직 공개 채팅방이 없어요';
+      li.textContent = '참여한 단체방이 없어요. 새로 만들거나 공개 방을 둘러보세요';
       items.push(li);
     }
     els.roomList.replaceChildren(...items);
@@ -435,7 +450,7 @@
   async function deleteRoom(room) {
     const msg = isDirect(room)
       ? `${roomName(room)}님과의 1:1 채팅방을 삭제할까요?\n두 사람 모두에게서 대화 내용이 삭제되며 되돌릴 수 없어요.`
-      : `'${room.name}' 채팅방을 삭제할까요?\n방의 모든 메시지도 함께 삭제되며 되돌릴 수 없어요.`;
+      : `'${room.name}' 채팅방을 삭제할까요?\n모든 참여자에게서 방과 메시지가 삭제되며 되돌릴 수 없어요.\n(나만 빠지려면 방 안의 👥 → 방 나가기)`;
     if (!confirm(msg)) return;
     try {
       await api.deleteRoom(room.id);
@@ -449,9 +464,10 @@
 
   /** 목록 맨 위(최신)에 방 추가. 이미 있으면 무시 */
   function addRoom(room) {
-    if (state.rooms.some((r) => r.id === room.id)) return;
+    if (state.rooms.some((r) => r.id === room.id)) return false;
     state.rooms.unshift(room);
     renderRooms();
+    return true;
   }
 
   /** 방 목록 알림 처리 (/topic/rooms: 공개 방, /user/queue/rooms: 내 1:1 방) */
@@ -467,8 +483,23 @@
         loadRooms(); // 목록에 없는 방(방금 생긴 1:1 방 등) → 목록 새로 받기
       }
     } else if (e.type === 'ROOM_CREATED') {
-      addRoom(e.room);
-      if (isDirect(e.room)) showToast(`${roomName(e.room)}님이 1:1 채팅을 시작했어요`);
+      // 내가 한 일(만들기·참여, 다른 탭 포함)은 안내하지 않음
+      if (addRoom(e.room) && e.actorId !== myId()) {
+        showToast(isDirect(e.room) ? `${roomName(e.room)}님이 1:1 채팅을 시작했어요` : `'${e.room.name}' 방에 초대됐어요`);
+      }
+    } else if (e.type === 'ROOM_REMOVED') {
+      // 내가 나갔거나(다른 탭 포함) 방장이 내보냄
+      const room = state.rooms.find((r) => r.id === e.roomId);
+      removeRoom(e.roomId);
+      if (room && e.actorId !== myId()) showToast(`방장이 '${room.name}' 방에서 나를 내보냈어요`);
+    } else if (e.type === 'MEMBERS_CHANGED') {
+      const room = state.rooms.find((r) => r.id === e.roomId);
+      if (!room) return;
+      room.memberCount = e.memberCount;
+      room.ownerId = e.ownerId;
+      if (state.currentRoom?.id === room.id) { state.currentRoom = room; setRoomHeader(room); }
+      renderRooms();
+      if (roomModalRoom?.id === room.id) loadRoomModal();
     } else if (e.type === 'ROOM_DELETED') {
       const room = state.rooms.find((r) => r.id === e.roomId);
       const wasHere = state.currentRoom?.id === e.roomId;
@@ -490,6 +521,7 @@
       els.roomTitle.textContent = '채팅방을 선택하세요';
       els.roomAvatar.hidden = true;
       els.roomSubtitle.hidden = true;
+      els.roomInfoBtn.hidden = true;
       return;
     }
     els.roomTitle.textContent = roomName(room);
@@ -497,12 +529,15 @@
     if (isDirect(room)) fillAvatar(els.roomAvatar, roomName(room), room.partner?.profileImageUrl);
     else fillAvatar(els.roomAvatar, room.name, null);
     els.roomAvatar.classList.toggle('square', !isDirect(room));
-    const sub = isDirect(room) ? (room.partner?.statusMessage || '1:1 채팅') : '공개 채팅방';
+    const sub = isDirect(room) ? (room.partner?.statusMessage || '1:1 채팅') : roomKindText(room);
     els.roomSubtitle.textContent = sub;
     els.roomSubtitle.hidden = false;
+    els.roomInfoBtn.hidden = isDirect(room);
+    els.roomMemberCount.textContent = room.memberCount ?? 1;
   }
 
   function closeRoom() {
+    if (roomModalRoom) closeRoomModal();
     finishEdit();
     state.unsubscribe?.();
     state.unsubscribe = null;
@@ -575,13 +610,160 @@
     const name = els.roomInput.value.trim();
     if (!name) return;
     try {
-      const room = await api.createRoom(name);
+      const room = await api.createRoom(name, els.roomVisibility.value);
       els.roomInput.value = '';
       addRoom(room); // ROOM_CREATED 알림이 먼저 와도 중복 추가되지 않음
-      openRoom(state.rooms.find((r) => r.id === room.id));
+      await openRoom(state.rooms.find((r) => r.id === room.id));
+      // 비공개 방은 초대해야 다른 사람이 들어올 수 있으므로 바로 초대 화면
+      if (!isPublicRoom(room) && state.friends.length) openRoomModal();
     } catch (err) {
       console.error(err);
       showToast(err.message || '채팅방을 만들지 못했어요');
+    }
+  });
+
+  // ---------- 공개 방 둘러보기 ----------
+  els.browseToggle.addEventListener('click', () => {
+    const open = els.browsePanel.hidden;
+    els.browsePanel.hidden = !open;
+    els.browseToggle.setAttribute('aria-expanded', String(open));
+    els.browseToggle.classList.toggle('open', open);
+    if (open) { loadBrowse(); els.browseInput.focus(); }
+  });
+  els.browseForm.addEventListener('submit', (e) => { e.preventDefault(); loadBrowse(); });
+
+  async function loadBrowse() {
+    els.browseList.replaceChildren(emptyRow('불러오는 중…'));
+    try {
+      const q = els.browseInput.value.trim();
+      const rooms = await api.browseRooms(q);
+      if (!rooms.length) {
+        els.browseList.replaceChildren(emptyRow(q ? '이름이 맞는 공개 방이 없어요' : '새로 참여할 공개 방이 없어요'));
+        return;
+      }
+      els.browseList.replaceChildren(...rooms.map((r) => {
+        const li = document.createElement('li');
+        li.className = 'person';
+        const info = document.createElement('div');
+        info.className = 'person-info';
+        const name = document.createElement('strong');
+        name.textContent = r.name;
+        const sub = document.createElement('small');
+        sub.textContent = `${r.memberCount}명 · 방장 ${r.ownerNickname}`;
+        info.append(name, sub);
+        const actions = document.createElement('div');
+        actions.className = 'person-actions';
+        actions.append(button('참여', 'btn-sm primary', () => joinPublicRoom(r)));
+        li.append(avatar(r.name, null, 'square'), info, actions);
+        return li;
+      }));
+    } catch (err) {
+      els.browseList.replaceChildren(emptyRow(err.message || '공개 방을 불러오지 못했어요'));
+    }
+  }
+
+  async function joinPublicRoom(r) {
+    try {
+      const room = await api.joinRoom(r.id);
+      addRoom(room);
+      showToast(`'${room.name}' 방에 참여했어요`);
+      loadBrowse();
+      openRoom(state.rooms.find((x) => x.id === room.id));
+    } catch (err) {
+      showToast(err.message || '참여하지 못했어요');
+    }
+  }
+
+  // ---------- 단체방 정보 (참여자 · 초대 · 나가기 · 내보내기) ----------
+  let roomModalRoom = null;
+
+  function openRoomModal() {
+    const room = state.currentRoom;
+    if (!room || isDirect(room)) return;
+    roomModalRoom = room;
+    els.roomModal.classList.remove('hidden');
+    loadRoomModal();
+  }
+  function closeRoomModal() {
+    roomModalRoom = null;
+    els.roomModal.classList.add('hidden');
+  }
+  els.roomInfoBtn.addEventListener('click', openRoomModal);
+  els.roomModalClose.addEventListener('click', closeRoomModal);
+  els.roomModal.addEventListener('click', (e) => { if (e.target === els.roomModal) closeRoomModal(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.roomModal.classList.contains('hidden')) closeRoomModal();
+  });
+
+  async function loadRoomModal() {
+    const room = roomModalRoom;
+    if (!room) return;
+    els.roomModalTitle.textContent = room.name;
+    els.roomModalSub.textContent = isPublicRoom(room)
+      ? '🌐 공개 방 · 둘러보기에서 누구나 참여할 수 있어요'
+      : '🔒 비공개 방 · 초대받은 사람만 볼 수 있어요';
+    try {
+      const members = await api.getRoomMembers(room.id);
+      if (roomModalRoom !== room) return;
+      const iAmOwner = room.ownerId === myId();
+      els.roomModalCount.textContent = members.length;
+      els.roomMemberList.replaceChildren(...members.map((m) => {
+        const actions = [];
+        if (m.owner) actions.push(Object.assign(document.createElement('span'), { className: 'tag', textContent: '방장' }));
+        if (m.id === myId()) actions.push(Object.assign(document.createElement('span'), { className: 'tag', textContent: '나' }));
+        else if (iAmOwner) actions.push(button('내보내기', 'btn-sm ghost', () => kickFromRoom(room, m)));
+        return personRow({ ...m, statusMessage: null }, actions);
+      }));
+      // 초대할 수 있는 친구 = 아직 참여하지 않은 내 친구
+      const joined = new Set(members.map((m) => m.id));
+      const candidates = state.friends.filter((f) => !joined.has(f.id));
+      els.roomInviteList.replaceChildren(...(candidates.length
+        ? candidates.map((f) => personRow(f, [button('초대', 'btn-sm primary', () => inviteToRoom(room, f))]))
+        : [emptyRow(state.friends.length ? '초대할 수 있는 친구가 모두 참여했어요' : '친구를 추가하면 초대할 수 있어요')]));
+    } catch (err) {
+      showToast(err.message || '참여자를 불러오지 못했어요');
+    }
+  }
+
+  async function inviteToRoom(room, friend) {
+    try {
+      const updated = await api.inviteToRoom(room.id, [friend.id]);
+      room.memberCount = updated.memberCount;
+      setRoomHeader(room);
+      renderRooms();
+      showToast(`${friend.nickname}님을 초대했어요`);
+      loadRoomModal();
+    } catch (err) {
+      showToast(err.message || '초대하지 못했어요');
+    }
+  }
+
+  async function kickFromRoom(room, member) {
+    if (!confirm(`${member.nickname}님을 이 방에서 내보낼까요?\n다시 들어오려면 초대(공개 방은 참여)가 필요해요.`)) return;
+    try {
+      await api.kickMember(room.id, member.id);
+      showToast(`${member.nickname}님을 내보냈어요`);
+      loadRoomModal();
+    } catch (err) {
+      showToast(err.message || '내보내지 못했어요');
+    }
+  }
+
+  els.roomLeave.addEventListener('click', async () => {
+    const room = roomModalRoom;
+    if (!room) return;
+    const owner = room.ownerId === myId();
+    const msg = (room.memberCount ?? 1) <= 1
+      ? `'${room.name}' 방을 나갈까요?\n마지막 참여자라서 방과 메시지가 모두 삭제돼요.`
+      : `'${room.name}' 방을 나갈까요?${owner ? '\n방장은 가장 먼저 들어온 참여자에게 넘어가요.' : ''}`;
+    if (!confirm(msg)) return;
+    try {
+      await api.leaveRoom(room.id);
+      closeRoomModal();
+      removeRoom(room.id);
+      showToast('방에서 나왔어요');
+    } catch (err) {
+      showToast(err.message || '방을 나가지 못했어요');
     }
   });
 
@@ -1227,7 +1409,6 @@
           setStatus('on');
           // 연결될 때마다(재연결 포함) 구독을 새로 걸어야 함
           subscriptions.splice(0).forEach((unsub) => unsub());
-          subscriptions.push(state.socket.subscribeRoomList(onRoomListEvent));
           if (state.me) {
             subscriptions.push(state.socket.subscribeMyRooms(onRoomListEvent));
             subscriptions.push(state.socket.subscribeFriends(onFriendEvent));

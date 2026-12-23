@@ -41,7 +41,8 @@ public class AdminService {
                 memberRepository.count(),
                 memberRepository.countByRole(Role.ADMIN),
                 memberRepository.countBySuspendedTrue(),
-                chatRoomRepository.countByType(ChatRoom.Type.GROUP),
+                chatRoomRepository.countByTypeAndVisibility(ChatRoom.Type.GROUP, ChatRoom.Visibility.PUBLIC),
+                chatRoomRepository.countByTypeAndVisibility(ChatRoom.Type.GROUP, ChatRoom.Visibility.PRIVATE),
                 chatRoomRepository.countByType(ChatRoom.Type.DIRECT),
                 chatMessageRepository.count());
     }

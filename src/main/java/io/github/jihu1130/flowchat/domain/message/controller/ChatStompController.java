@@ -32,8 +32,8 @@ public class ChatStompController {
         if (principal == null) {
             throw new IllegalStateException("로그인이 필요합니다");
         }
-        // 1:1 방은 참여자만 보낼 수 있음
-        var room = roomAccessService.requireAccess(request.roomId(), principal.getName());
+        // 방 참여자만 보낼 수 있음 (관리자도 참여해야 보낼 수 있음)
+        var room = roomAccessService.requireMember(request.roomId(), principal.getName());
 
         MessageResponse saved = chatMessageService.send(principal.getName(), request);
         messageBroadcaster.created(room, saved);

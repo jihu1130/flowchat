@@ -15,7 +15,7 @@ public interface RoomReadStatusRepository extends JpaRepository<RoomReadStatus, 
 
     /**
      * 회원의 방별 안 읽은 메시지 수 (쿼리 1번).
-     * 내가 볼 수 있는 방(공개 방 + 내 1:1 방)에서, 남이 보낸 메시지 중
+     * 내가 참여한 방(단체방 참여자 + 내 1:1 방)에서, 남이 보낸 메시지 중
      * 내가 읽은 위치(없으면 0)보다 뒤에 있는 것만 셈. 삭제됐거나 내가 "나에게서 삭제"한 메시지는 빼고 셈.
      * 결과: [roomId, count] 목록 (안 읽은 게 없는 방은 빠짐)
      */
@@ -30,7 +30,8 @@ public interface RoomReadStatusRepository extends JpaRepository<RoomReadStatus, 
               and m.deleted = false
               and not exists (select 1 from HiddenMessage h where h.message = m and h.member.id = :memberId)
               and m.id > coalesce(r.lastReadMessageId, 0)
-              and (room.type = io.github.jihu1130.flowchat.domain.room.entity.ChatRoom.Type.GROUP
+              and ((room.type = io.github.jihu1130.flowchat.domain.room.entity.ChatRoom.Type.GROUP
+                    and exists (select 1 from RoomMember rm where rm.room = room and rm.member.id = :memberId))
                    or ma.id = :memberId or mb.id = :memberId)
             group by m.room.id
             """)

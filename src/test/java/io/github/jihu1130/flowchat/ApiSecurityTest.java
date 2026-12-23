@@ -191,11 +191,12 @@ class ApiSecurityTest {
     @Test
     @DisplayName("남의 방을 삭제하면 403, 내 방은 204")
     void deleteRoom() throws Exception {
-        Long roomId = chatRoomService.create(new RoomCreateRequest("방장의방"), "owner").id();
+        Long roomId = chatRoomService.create(RoomCreateRequest.publicRoom("방장의방"), "owner").room().id();
+        chatRoomService.join(roomId, "guest"); // 참여자여도 방장이 아니면 삭제 불가
 
         mvc.perform(delete("/api/rooms/" + roomId).with(user("guest")))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("방을 만든 사람만 삭제할 수 있습니다"));
+                .andExpect(jsonPath("$.message").value("방장만 삭제할 수 있습니다"));
 
         mvc.perform(delete("/api/rooms/" + roomId).with(user("owner")))
                 .andExpect(status().isNoContent());
@@ -204,7 +205,7 @@ class ApiSecurityTest {
     @Test
     @DisplayName("메시지 조회 API: before/size 파라미터로 페이징, 잘못된 size는 400")
     void messages_paging() throws Exception {
-        Long roomId = chatRoomService.create(new RoomCreateRequest("대화방"), "owner").id();
+        Long roomId = chatRoomService.create(new RoomCreateRequest("대화방"), "owner").room().id();
         for (int i = 1; i <= 5; i++) {
             chatMessageService.send("owner", new ChatSendRequest(roomId, "m" + i));
         }
@@ -229,7 +230,7 @@ class ApiSecurityTest {
     @Test
     @DisplayName("안 읽은 수: 방 목록에 unreadCount, PUT /read 후 0, 잘못된 요청은 400")
     void unreadAndMarkRead() throws Exception {
-        Long roomId = chatRoomService.create(new RoomCreateRequest("읽음방"), "owner").id();
+        Long roomId = chatRoomService.create(new RoomCreateRequest("읽음방"), "owner").room().id();
         chatMessageService.send("guest", new ChatSendRequest(roomId, "안녕"));
         Long lastId = chatMessageService.send("guest", new ChatSendRequest(roomId, "거기 있어요?")).id();
 
@@ -254,7 +255,7 @@ class ApiSecurityTest {
     @Test
     @DisplayName("GET /api/rooms/{id}/online: 접속자 목록, 없는 방은 404")
     void online() throws Exception {
-        Long roomId = chatRoomService.create(new RoomCreateRequest("접속자방"), "owner").id();
+        Long roomId = chatRoomService.create(new RoomCreateRequest("접속자방"), "owner").room().id();
 
         mvc.perform(get("/api/rooms/" + roomId + "/online").with(user("owner")))
                 .andExpect(status().isOk())

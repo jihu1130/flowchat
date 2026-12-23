@@ -8,33 +8,57 @@ import io.github.jihu1130.flowchat.domain.message.repository.HiddenMessageReposi
 import io.github.jihu1130.flowchat.domain.message.service.AttachmentStorage;
 import io.github.jihu1130.flowchat.domain.read.repository.RoomReadStatusRepository;
 import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
+import io.github.jihu1130.flowchat.domain.room.dto.PublicRoomResponse;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
+import io.github.jihu1130.flowchat.domain.room.dto.RoomMemberResponse;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomResponse;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
+import io.github.jihu1130.flowchat.domain.room.entity.RoomMember;
 import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
+import io.github.jihu1130.flowchat.domain.room.repository.RoomMemberRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.Map;
-import java.util.NoSuchElementException;
+import java.util.*;
 
+/**
+ * 채팅방: 목록, 만들기(공개/비공개), 둘러보기·참여, 초대, 나가기, 내보내기, 삭제, 1:1 방.
+ * 실시간 알림은 컨트롤러에서 결과(누구에게 알릴지)를 보고 보냄.
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ChatRoomService {
 
+    public static final int BROWSE_LIMIT = 50;
+
     /** 1:1 방 열기 결과: 나/상대 각각 기준의 응답 + 새로 만들었는지 */
-    public record DirectRoomResult(RoomResponse forMe, RoomResponse forPartner, String partnerUsername, boolean created) {
+    public record DirectRoomResult(RoomResponse forMe, RoomResponse forPartner, String partnerUsername, boolean created,
+                                   Long actorId) {
     }
 
-    /** 삭제된 방 정보 (알림 대상 결정용). 1:1 방이면 두 참여자 아이디 */
+    /** 삭제된 방 정보 (알림 대상 = 지우기 전 참여자들) */
     public record DeletedRoom(Long roomId, boolean direct, List<String> participantUsernames) {
     }
 
+    /** 단체방 만들기 결과: 방 + 함께 초대된 사람들 */
+    public record CreatedRoom(RoomResponse room, List<String> invitedUsernames, Long actorId) {
+    }
+
+    /**
+     * 참여자 변경 결과 (참여/초대/나가기/내보내기 공통).
+     * added: 새로 들어온 사람들, removed: 빠진 사람, remaining: 남은 참여자 (알림 대상), roomDeleted: 마지막 사람이 나가 방이 지워짐
+     */
+    public record MembershipChange(Long roomId, RoomResponse room, List<String> added, String removed,
+                                   List<String> remaining, long memberCount, Long ownerId, boolean roomDeleted,
+                                   Long actorId) {
+    }
+
     private final ChatRoomRepository chatRoomRepository;
+    private final RoomMemberRepository roomMemberRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final AttachmentStorage attachmentStorage;
     private final HiddenMessageRepository hiddenMessageRepository;
@@ -43,29 +67,141 @@ public class ChatRoomService {
     private final ReadStatusService readStatusService;
     private final FriendService friendService;
 
-    /** 로그인 정보가 없을 때: 공개 방만 */
+    // ---------- 목록 ----------
+
+    /** 로그인 정보가 없을 때(skip-login 개발 모드): 공개 방만 */
     public List<RoomResponse> findAll() {
-        return chatRoomRepository.findByTypeOrderByCreatedAtDesc(ChatRoom.Type.GROUP).stream()
-                .map(RoomResponse::from)
-                .toList();
+        List<ChatRoom> rooms = chatRoomRepository.findByTypeAndVisibilityOrderByCreatedAtDesc(
+                ChatRoom.Type.GROUP, ChatRoom.Visibility.PUBLIC);
+        Map<Long, Long> counts = memberCounts(rooms);
+        return rooms.stream().map(r -> RoomResponse.from(r, counts.getOrDefault(r.getId(), 0L))).toList();
     }
 
-    /** 이 회원에게 보이는 방(공개 방 + 내 1:1 방) + 방별 안 읽은 메시지 수 */
+    /** 내 채팅 목록: 참여한 단체방 + 내 1:1 방 + 방별 안 읽은 메시지 수 */
     public List<RoomResponse> findAll(String username) {
         Member me = findMember(username);
+        List<ChatRoom> rooms = chatRoomRepository.findMine(me.getId());
         Map<Long, Long> unread = readStatusService.unreadCounts(username);
-        return chatRoomRepository.findVisible(me.getId()).stream()
-                .map(room -> RoomResponse.from(room, me.getId(), unread.getOrDefault(room.getId(), 0L)))
+        Map<Long, Long> counts = memberCounts(rooms);
+        return rooms.stream()
+                .map(r -> RoomResponse.from(r, me.getId(), counts.getOrDefault(r.getId(), 0L), unread.getOrDefault(r.getId(), 0L)))
                 .toList();
     }
 
-    /** 공개 채팅방 만들기 */
-    @Transactional
-    public RoomResponse create(RoomCreateRequest request, String username) {
-        Member owner = findMember(username);
-        ChatRoom room = ChatRoom.create(request.name().trim(), owner);
-        return RoomResponse.from(chatRoomRepository.save(room));
+    /** 둘러보기: 아직 참여하지 않은 공개 방 (이름 검색, 최신순 최대 50개). 메시지는 보이지 않음 */
+    public List<PublicRoomResponse> browse(String username, String query) {
+        Member me = findMember(username);
+        String q = query == null ? "" : query.trim();
+        List<ChatRoom> rooms = chatRoomRepository.findJoinablePublic(me.getId(), q, PageRequest.of(0, BROWSE_LIMIT));
+        Map<Long, Long> counts = memberCounts(rooms);
+        return rooms.stream()
+                .map(r -> new PublicRoomResponse(r.getId(), r.getName(), counts.getOrDefault(r.getId(), 0L),
+                        r.getOwner().getNickname(), r.getCreatedAt()))
+                .toList();
     }
+
+    /** 참여자 목록 (들어온 순). 방 접근 권한은 컨트롤러에서 먼저 확인 */
+    public List<RoomMemberResponse> members(Long roomId) {
+        ChatRoom room = findRoom(roomId);
+        if (room.isDirect()) {
+            return List.of(RoomMemberResponse.of(room.getMemberA(), false, room.getCreatedAt()),
+                    RoomMemberResponse.of(room.getMemberB(), false, room.getCreatedAt()));
+        }
+        return roomMemberRepository.findByRoomIdWithMember(roomId).stream()
+                .map(rm -> RoomMemberResponse.of(rm.getMember(), room.isOwnedBy(rm.getMember()), rm.getJoinedAt()))
+                .toList();
+    }
+
+    // ---------- 만들기 / 참여 / 초대 ----------
+
+    /** 단체방 만들기: 만든 사람이 방장이자 첫 참여자. inviteIds의 친구들도 바로 참여 */
+    @Transactional
+    public CreatedRoom create(RoomCreateRequest request, String username) {
+        Member owner = findMember(username);
+        ChatRoom room = chatRoomRepository.save(ChatRoom.create(request.name().trim(), owner, request.visibility()));
+        roomMemberRepository.save(new RoomMember(room, owner));
+        List<Member> invited = addFriends(room, owner, request.inviteIds());
+        long count = 1 + invited.size();
+        return new CreatedRoom(RoomResponse.from(room, owner.getId(), count, 0),
+                invited.stream().map(Member::getUsername).toList(), owner.getId());
+    }
+
+    /**
+     * 공개 방 참여. 이미 참여했으면 그대로.
+     * @throws NoSuchElementException 없는 방, 비공개 방, 1:1 방 (404 — 비공개 방은 있는지도 알리지 않음)
+     */
+    @Transactional
+    public MembershipChange join(Long roomId, String username) {
+        Member me = findMember(username);
+        ChatRoom room = findRoom(roomId);
+        if (!room.isPublicGroup()) {
+            throw notFound(roomId);
+        }
+        List<String> added = List.of();
+        if (!roomMemberRepository.existsByRoomIdAndMemberId(roomId, me.getId())) {
+            roomMemberRepository.save(new RoomMember(room, me));
+            added = List.of(me.getUsername());
+        }
+        return changed(room, me.getId(), added, null, me.getId());
+    }
+
+    /**
+     * 친구 초대 (방 참여자라면 누구나, 내 친구만). 이미 참여한 사람은 건너뜀.
+     * @throws AccessDeniedException 친구가 아닌 사람이 있음 (403)
+     */
+    @Transactional
+    public MembershipChange invite(Long roomId, String username, List<Long> friendIds) {
+        Member me = findMember(username);
+        ChatRoom room = requireGroupMember(roomId, me);
+        List<Member> invited = addFriends(room, me, friendIds);
+        return changed(room, me.getId(), invited.stream().map(Member::getUsername).toList(), null, me.getId());
+    }
+
+    // ---------- 나가기 / 내보내기 ----------
+
+    /** 방 나가기. 방장이 나가면 가장 먼저 들어온 참여자가 방장, 마지막 사람이 나가면 방 삭제 */
+    @Transactional
+    public MembershipChange leave(Long roomId, String username) {
+        Member me = findMember(username);
+        ChatRoom room = requireGroupMember(roomId, me);
+        roomMemberRepository.findByRoomIdAndMemberId(roomId, me.getId()).ifPresent(roomMemberRepository::delete);
+        roomMemberRepository.flush();
+
+        List<RoomMember> rest = roomMemberRepository.findByRoomIdWithMember(roomId);
+        if (rest.isEmpty()) {
+            deleteRoomData(roomId);
+            return new MembershipChange(roomId, null, List.of(), me.getUsername(), List.of(), 0, null, true, me.getId());
+        }
+        if (room.isOwnedBy(me)) {
+            room.changeOwner(rest.get(0).getMember());
+        }
+        return changed(room, null, List.of(), me.getUsername(), me.getId());
+    }
+
+    /**
+     * 방장이 참여자 내보내기.
+     * @throws AccessDeniedException 방장이 아님 (403)
+     * @throws IllegalArgumentException 나 자신 (400) — 나가려면 나가기
+     */
+    @Transactional
+    public MembershipChange kick(Long roomId, String username, Long memberId) {
+        Member me = findMember(username);
+        ChatRoom room = requireGroupMember(roomId, me);
+        if (!room.isOwnedBy(me)) {
+            throw new AccessDeniedException("방장만 내보낼 수 있습니다");
+        }
+        if (me.getId().equals(memberId)) {
+            throw new IllegalArgumentException("나 자신은 내보낼 수 없습니다. 방 나가기를 이용하세요");
+        }
+        RoomMember target = roomMemberRepository.findByRoomIdAndMemberId(roomId, memberId)
+                .orElseThrow(() -> new NoSuchElementException("이 방의 참여자가 아닙니다: " + memberId));
+        String removed = target.getMember().getUsername();
+        roomMemberRepository.delete(target);
+        roomMemberRepository.flush();
+        return changed(room, null, List.of(), removed, me.getId());
+    }
+
+    // ---------- 1:1 방 ----------
 
     /**
      * 친구와의 1:1 방 열기. 이미 있으면 그 방, 없으면 새로 만듦.
@@ -83,51 +219,133 @@ public class ChatRoomService {
         var existing = chatRoomRepository.findByDirectKey(ChatRoom.directKey(me.getId(), friend.getId()));
         if (existing.isPresent()) {
             ChatRoom room = existing.get();
-            return new DirectRoomResult(RoomResponse.from(room, me.getId(), 0),
-                    RoomResponse.from(room, friend.getId(), 0), friend.getUsername(), false);
+            return new DirectRoomResult(RoomResponse.from(room, me.getId(), 2, 0),
+                    RoomResponse.from(room, friend.getId(), 2, 0), friend.getUsername(), false, me.getId());
         }
 
         if (!friendService.areFriends(me.getId(), friend.getId())) {
             throw new AccessDeniedException("친구와만 1:1 채팅을 시작할 수 있습니다");
         }
         ChatRoom room = chatRoomRepository.save(ChatRoom.createDirect(me, friend));
-        return new DirectRoomResult(RoomResponse.from(room, me.getId(), 0),
-                RoomResponse.from(room, friend.getId(), 0), friend.getUsername(), true);
+        return new DirectRoomResult(RoomResponse.from(room, me.getId(), 2, 0),
+                RoomResponse.from(room, friend.getId(), 2, 0), friend.getUsername(), true, me.getId());
     }
 
+    // ---------- 삭제 ----------
+
     /**
-     * 방 삭제: 공개 방은 만든 사람 또는 관리자, 1:1 방은 두 참여자 (관리자도 남의 1:1 방은 못 봄). 메시지/읽음 기록도 함께 삭제.
-     * @throws NoSuchElementException 없는 방, 또는 내가 볼 수 없는 1:1 방 (404)
-     * @throws AccessDeniedException  공개 방의 방장이 아님 (403)
+     * 방 삭제: 단체방은 방장(또는 공개 방이면 관리자), 1:1 방은 두 참여자. 메시지·첨부·읽음·참여 기록도 함께 삭제.
+     * @throws NoSuchElementException 없는 방, 또는 내가 볼 수 없는 방 (404)
+     * @throws AccessDeniedException  방장이 아님 (403)
      */
     @Transactional
     public DeletedRoom delete(Long roomId, String username) {
-        ChatRoom room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId));
+        ChatRoom room = findRoom(roomId);
         Member member = findMember(username);
 
-        if (!room.isAccessibleBy(member.getId())) {
-            throw new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId);
-        }
-        if (!room.isDeletableBy(member.getId()) && !(member.isAdmin() && !room.isDirect())) {
-            throw new AccessDeniedException("방을 만든 사람만 삭제할 수 있습니다");
+        List<String> participants;
+        if (room.isDirect()) {
+            if (!room.isDirectParticipant(member.getId())) {
+                throw notFound(roomId);
+            }
+            participants = List.of(room.getMemberA().getUsername(), room.getMemberB().getUsername());
+        } else {
+            boolean joined = roomMemberRepository.existsByRoomIdAndMemberId(roomId, member.getId());
+            boolean moderator = member.isAdmin() && room.isPublicGroup();
+            if (!joined && !moderator) {
+                if (room.isPublicGroup()) {
+                    throw new AccessDeniedException("방장만 삭제할 수 있습니다");
+                }
+                throw notFound(roomId);
+            }
+            if (!room.isOwnedBy(member) && !moderator) {
+                throw new AccessDeniedException("방장만 삭제할 수 있습니다");
+            }
+            participants = roomMemberRepository.findUsernamesByRoomId(roomId);
         }
 
-        DeletedRoom deleted = new DeletedRoom(roomId, room.isDirect(), room.isDirect()
-                ? List.of(room.getMemberA().getUsername(), room.getMemberB().getUsername())
-                : List.of());
+        deleteRoomData(roomId);
+        return new DeletedRoom(roomId, room.isDirect(), participants);
+    }
 
-        // 메시지/읽음 기록이 방을 참조(외래키)하므로 먼저 지워야 함
+    // ---------- 내부 ----------
+
+    /** 방과 딸린 기록 모두 삭제 (외래키 순서: 숨김 → 메시지 → 읽음 → 참여자 → 방) */
+    private void deleteRoomData(Long roomId) {
         attachmentStorage.deleteAfterCommit(chatMessageRepository.findAttachmentNamesByRoomId(roomId));
-        hiddenMessageRepository.deleteAllByRoomId(roomId); // 메시지를 참조하므로 메시지보다 먼저
+        hiddenMessageRepository.deleteAllByRoomId(roomId);
         chatMessageRepository.deleteAllByRoomId(roomId);
         readStatusRepository.deleteAllByRoomId(roomId);
+        roomMemberRepository.deleteAllByRoomId(roomId);
         chatRoomRepository.deleteById(roomId);
-        return deleted;
+    }
+
+    /** inviter의 친구들을 참여자로 추가 (이미 참여한 사람·나 자신은 건너뜀). 새로 추가된 회원 반환 */
+    private List<Member> addFriends(ChatRoom room, Member inviter, List<Long> friendIds) {
+        if (friendIds == null || friendIds.isEmpty()) {
+            return List.of();
+        }
+        List<Member> added = new ArrayList<>();
+        for (Long id : new LinkedHashSet<>(friendIds)) {
+            if (id == null || id.equals(inviter.getId())) {
+                continue;
+            }
+            Member friend = memberRepository.findById(id)
+                    .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + id));
+            if (!friendService.areFriends(inviter.getId(), friend.getId())) {
+                throw new AccessDeniedException("친구만 초대할 수 있습니다: " + friend.getNickname());
+            }
+            if (!roomMemberRepository.existsByRoomIdAndMemberId(room.getId(), friend.getId())) {
+                roomMemberRepository.save(new RoomMember(room, friend));
+                added.add(friend);
+            }
+        }
+        return added;
+    }
+
+    /** 단체방이고 내가 참여자여야 함 (비공개 방이면 404, 참여 안 한 공개 방이면 403) */
+    private ChatRoom requireGroupMember(Long roomId, Member me) {
+        ChatRoom room = findRoom(roomId);
+        if (room.isDirect()) {
+            throw new IllegalArgumentException("1:1 방에서는 할 수 없습니다");
+        }
+        if (!roomMemberRepository.existsByRoomIdAndMemberId(roomId, me.getId())) {
+            if (room.isPublicGroup()) {
+                throw new AccessDeniedException("채팅방에 참여한 뒤 이용할 수 있습니다");
+            }
+            throw notFound(roomId);
+        }
+        return room;
+    }
+
+    private MembershipChange changed(ChatRoom room, Long viewerId, List<String> added, String removed, Long actorId) {
+        long count = roomMemberRepository.countByRoomId(room.getId());
+        return new MembershipChange(room.getId(), RoomResponse.from(room, viewerId, count, 0), added, removed,
+                roomMemberRepository.findUsernamesByRoomId(room.getId()), count, room.getOwner().getId(), false, actorId);
+    }
+
+    private Map<Long, Long> memberCounts(List<ChatRoom> rooms) {
+        List<Long> ids = rooms.stream().filter(r -> !r.isDirect()).map(ChatRoom::getId).toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> result = new HashMap<>();
+        for (Object[] row : roomMemberRepository.countByRoomIds(ids)) {
+            result.put((Long) row[0], (Long) row[1]);
+        }
+        return result;
+    }
+
+    private ChatRoom findRoom(Long roomId) {
+        return chatRoomRepository.findById(roomId).orElseThrow(() -> notFound(roomId));
     }
 
     private Member findMember(String username) {
         return memberRepository.findByUsername(username)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
+    }
+
+    private static NoSuchElementException notFound(Long roomId) {
+        return new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId);
     }
 }

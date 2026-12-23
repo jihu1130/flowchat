@@ -39,8 +39,10 @@ class ReadStatusServiceTest {
     void setUp() {
         memberService.signup(new SignupRequest("alice", "앨리스", "password123"));
         memberService.signup(new SignupRequest("bob", "밥", "password123"));
-        roomA = chatRoomService.create(new RoomCreateRequest("A방"), "alice").id();
-        roomB = chatRoomService.create(new RoomCreateRequest("B방"), "alice").id();
+        roomA = chatRoomService.create(RoomCreateRequest.publicRoom("A방"), "alice").room().id();
+        roomB = chatRoomService.create(RoomCreateRequest.publicRoom("B방"), "alice").room().id();
+        chatRoomService.join(roomA, "bob");
+        chatRoomService.join(roomB, "bob");
     }
 
     private MessageResponse send(String user, Long roomId, String text) {

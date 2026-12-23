@@ -5,14 +5,19 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
 /**
  * 채팅방.
- * - GROUP: 공개 채팅방. 누구나 보고 참여, 만든 사람(owner)만 삭제
- * - DIRECT: 친구와의 1:1 비공개 방. 두 참여자(memberA, memberB)만 접근/삭제.
+ * - GROUP: 단체방. 참여자(RoomMember)만 메시지를 보고 쓸 수 있음
+ *   - PUBLIC(공개): "둘러보기"에 이름·인원이 보이고, 누구나 [참여]할 수 있음
+ *   - PRIVATE(비공개): 참여자가 초대한 사람만. 다른 사람에게는 방이 있는지도 보이지 않음
+ * - DIRECT: 친구와의 1:1 방. 두 참여자(memberA, memberB)만 접근/삭제.
  *   같은 두 사람 사이에는 하나만 존재 (directKey = "작은id:큰id", unique)
  */
 @Entity
@@ -23,6 +28,8 @@ public class ChatRoom {
 
     public enum Type { GROUP, DIRECT }
 
+    public enum Visibility { PUBLIC, PRIVATE }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -30,12 +37,19 @@ public class ChatRoom {
     @Column(nullable = false, length = 30)
     private String name;
 
-    /** 기존 데이터는 공개 방으로 (컬럼 추가 시 기본값) */
+    /** 기존 데이터는 단체방으로 (컬럼 추가 시 기본값) */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, columnDefinition = "varchar(10) default 'GROUP'")
     private Type type = Type.GROUP;
 
-    /** 방을 만든 회원 */
+    /** 단체방 공개 여부. 기존 방은 공개 방으로 (1:1 방에는 의미 없음) */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @ColumnDefault("'PUBLIC'")
+    @Column(nullable = false, length = 10)
+    private Visibility visibility = Visibility.PUBLIC;
+
+    /** 방장 (처음엔 만든 회원, 방장이 나가면 가장 먼저 들어온 참여자에게 넘어감) */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false)
     private Member owner;
@@ -62,15 +76,18 @@ public class ChatRoom {
         this.owner = owner;
     }
 
-    /** 공개 채팅방 */
-    public static ChatRoom create(String name, Member owner) {
-        return new ChatRoom(name, owner);
+    /** 단체방 (만든 사람을 참여자로 넣는 것은 서비스에서) */
+    public static ChatRoom create(String name, Member owner, Visibility visibility) {
+        ChatRoom room = new ChatRoom(name, owner);
+        room.visibility = visibility == null ? Visibility.PRIVATE : visibility;
+        return room;
     }
 
     /** 1:1 방 (creator가 opener) */
     public static ChatRoom createDirect(Member creator, Member other) {
         ChatRoom room = new ChatRoom("1:1", creator);
         room.type = Type.DIRECT;
+        room.visibility = Visibility.PRIVATE;
         room.memberA = creator;
         room.memberB = other;
         room.directKey = directKey(creator.getId(), other.getId());
@@ -85,17 +102,14 @@ public class ChatRoom {
         return type == Type.DIRECT;
     }
 
-    /** 이 회원이 방을 보고 참여할 수 있는지 */
-    public boolean isAccessibleBy(Long memberId) {
-        if (!isDirect()) {
-            return true;
-        }
-        return memberA.getId().equals(memberId) || memberB.getId().equals(memberId);
+    /** 공개 단체방인지 (둘러보기·참여 가능) */
+    public boolean isPublicGroup() {
+        return !isDirect() && visibility == Visibility.PUBLIC;
     }
 
-    /** 삭제 권한: 공개 방은 만든 사람, 1:1 방은 두 참여자 */
-    public boolean isDeletableBy(Long memberId) {
-        return isDirect() ? isAccessibleBy(memberId) : owner.getId().equals(memberId);
+    /** 1:1 방의 두 참여자 중 한 명인지 (단체방은 RoomMember로 판단) */
+    public boolean isDirectParticipant(Long memberId) {
+        return isDirect() && (memberA.getId().equals(memberId) || memberB.getId().equals(memberId));
     }
 
     /** 1:1 방에서 viewer의 상대 (GROUP이면 null) */
@@ -108,5 +122,9 @@ public class ChatRoom {
 
     public boolean isOwnedBy(Member member) {
         return owner.getId().equals(member.getId());
+    }
+
+    public void changeOwner(Member newOwner) {
+        this.owner = newOwner;
     }
 }

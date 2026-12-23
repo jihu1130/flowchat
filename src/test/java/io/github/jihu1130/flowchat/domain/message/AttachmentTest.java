@@ -45,7 +45,9 @@ class AttachmentTest {
         memberService.signup(new SignupRequest("alice", "앨리스", "password123"));
         memberService.signup(new SignupRequest("bob", "밥", "password123"));
         memberService.signup(new SignupRequest("carol", "캐롤", "password123"));
-        publicRoomId = chatRoomService.create(new RoomCreateRequest("자유"), "alice").id();
+        publicRoomId = chatRoomService.create(RoomCreateRequest.publicRoom("자유"), "alice").room().id();
+        chatRoomService.join(publicRoomId, "bob");
+        chatRoomService.join(publicRoomId, "carol");
     }
 
     private Long upload(String username, Long roomId, MockMultipartFile file) throws Exception {

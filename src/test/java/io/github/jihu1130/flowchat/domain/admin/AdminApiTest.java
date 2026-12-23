@@ -89,7 +89,7 @@ class AdminApiTest {
     @Test
     @DisplayName("관리자는 통계와 회원 목록(검색 포함)을 볼 수 있다")
     void admin_statsAndMembers() throws Exception {
-        chatRoomService.create(new RoomCreateRequest("자유"), "alice");
+        chatRoomService.create(RoomCreateRequest.publicRoom("자유"), "alice").room();
 
         mvc.perform(get("/api/admin/stats").with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
@@ -196,7 +196,8 @@ class AdminApiTest {
     @Test
     @DisplayName("관리자는 남이 만든 공개 방을 삭제할 수 있다")
     void admin_deletesPublicRoom() throws Exception {
-        Long roomId = chatRoomService.create(new RoomCreateRequest("자유"), "alice").id();
+        Long roomId = chatRoomService.create(RoomCreateRequest.publicRoom("자유"), "alice").room().id();
+        chatRoomService.join(roomId, "bob");
 
         mvc.perform(delete("/api/rooms/" + roomId).with(user("admin").roles("ADMIN"))).andExpect(status().isNoContent());
         mvc.perform(delete("/api/rooms/" + roomId).with(user("bob").roles("USER"))).andExpect(status().isNotFound());
@@ -205,7 +206,8 @@ class AdminApiTest {
     @Test
     @DisplayName("일반 회원은 여전히 남의 공개 방을 삭제할 수 없다")
     void user_cannotDeleteOthersRoom() throws Exception {
-        Long roomId = chatRoomService.create(new RoomCreateRequest("자유"), "alice").id();
+        Long roomId = chatRoomService.create(RoomCreateRequest.publicRoom("자유"), "alice").room().id();
+        chatRoomService.join(roomId, "bob");
         mvc.perform(delete("/api/rooms/" + roomId).with(user("bob").roles("USER"))).andExpect(status().isForbidden());
     }
 
@@ -226,7 +228,8 @@ class AdminApiTest {
     @Test
     @DisplayName("관리자는 공개 방의 다른 사람 메시지를 삭제할 수 있지만, 수정은 못 한다")
     void admin_deletesMessage() throws Exception {
-        Long roomId = chatRoomService.create(new RoomCreateRequest("자유"), "alice").id();
+        Long roomId = chatRoomService.create(RoomCreateRequest.publicRoom("자유"), "alice").room().id();
+        chatRoomService.join(roomId, "bob");
         MessageResponse m = chatMessageService.send("alice", new ChatSendRequest(roomId, "스팸"));
 
         mvc.perform(patch("/api/rooms/" + roomId + "/messages/" + m.id()).with(user("admin").roles("ADMIN"))

@@ -32,7 +32,7 @@ public class TypingStompController {
         if (principal == null || request.roomId() == null) {
             return;
         }
-        roomAccessService.requireAccess(request.roomId(), principal.getName());
+        roomAccessService.requireMember(request.roomId(), principal.getName());
         memberRepository.findByUsername(principal.getName()).ifPresent(member ->
                 messagingTemplate.convertAndSend("/topic/rooms/" + request.roomId() + "/typing",
                         new TypingEvent(request.roomId(), member.getId(), member.getNickname(), request.typing())));

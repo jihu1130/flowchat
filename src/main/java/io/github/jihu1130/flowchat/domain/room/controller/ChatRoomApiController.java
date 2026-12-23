@@ -1,10 +1,10 @@
 package io.github.jihu1130.flowchat.domain.room.controller;
 
-import io.github.jihu1130.flowchat.domain.room.dto.DirectRoomRequest;
-import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
-import io.github.jihu1130.flowchat.domain.room.dto.RoomEvent;
-import io.github.jihu1130.flowchat.domain.room.dto.RoomResponse;
+import io.github.jihu1130.flowchat.domain.room.dto.*;
 import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService;
+import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService.MembershipChange;
+import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
+import io.github.jihu1130.flowchat.global.config.RoomSubscriptionGuard;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -15,38 +15,94 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
- * 방 목록 알림 경로
- * - 공개 방 생성/삭제: /topic/rooms (모두)
- * - 1:1 방 생성/삭제: /user/queue/rooms (두 참여자에게만 — 다른 사람은 방이 있는지도 모름)
+ * 채팅방 API.
+ * 목록 변경 알림은 관계있는 사람에게만 /user/queue/rooms 로 보냄 (다른 사람은 방이 있는지도 모름).
  */
 @RestController
 @RequestMapping("/api/rooms")
 @RequiredArgsConstructor
 public class ChatRoomApiController {
 
-    public static final String ROOM_LIST_TOPIC = "/topic/rooms";
     public static final String USER_ROOM_QUEUE = "/queue/rooms";
 
     private final ChatRoomService chatRoomService;
+    private final RoomAccessService roomAccessService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final RoomSubscriptionGuard subscriptionGuard;
 
-    /** 방 목록 (최신순): 공개 방 + 내 1:1 방, 방마다 내 안 읽은 메시지 수 포함 */
+    /** 내 채팅 목록 (최신순): 참여한 단체방 + 내 1:1 방, 방마다 내 안 읽은 메시지 수 */
     @GetMapping
     public List<RoomResponse> list(@AuthenticationPrincipal UserDetails user) {
         return user == null ? chatRoomService.findAll() : chatRoomService.findAll(user.getUsername());
     }
 
-    /** 공개 채팅방 만들기 */
+    /** 둘러보기: 아직 참여하지 않은 공개 방 (이름 검색). 메시지는 참여해야 볼 수 있음 */
+    @GetMapping("/public")
+    public List<PublicRoomResponse> browse(@RequestParam(name = "query", required = false) String query,
+                                           @AuthenticationPrincipal UserDetails user) {
+        return chatRoomService.browse(requireLogin(user), query);
+    }
+
+    /** 단체방 만들기 (공개/비공개, 친구 초대 함께 가능). 초대된 친구 목록에도 바로 나타남 */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public RoomResponse create(@Valid @RequestBody RoomCreateRequest request,
                                @AuthenticationPrincipal UserDetails user) {
-        RoomResponse room = chatRoomService.create(request, requireLogin(user));
-        messagingTemplate.convertAndSend(ROOM_LIST_TOPIC, RoomEvent.created(room));
-        return room;
+        String username = requireLogin(user);
+        var created = chatRoomService.create(request, username);
+        RoomEvent event = RoomEvent.created(created.room(), created.actorId());
+        notify(created.invitedUsernames(), event);
+        notify(List.of(username), event); // 내 다른 탭
+        return created.room();
+    }
+
+    /** 공개 방 참여 → 내 목록에 추가, 기존 참여자에게 인원 변경 알림 */
+    @PostMapping("/{roomId}/join")
+    public RoomResponse join(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
+        MembershipChange change = chatRoomService.join(roomId, requireLogin(user));
+        if (!change.added().isEmpty()) {
+            notify(change.added(), RoomEvent.created(change.room(), change.actorId()));
+            notifyMembersChanged(change);
+        }
+        return change.room();
+    }
+
+    /** 방 참여자 목록 (방장 표시) */
+    @GetMapping("/{roomId}/members")
+    public List<RoomMemberResponse> members(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
+        roomAccessService.requireAccess(roomId, requireLogin(user));
+        return chatRoomService.members(roomId);
+    }
+
+    /** 친구 초대 (참여자 누구나, 내 친구만) */
+    @PostMapping("/{roomId}/members")
+    public RoomResponse invite(@PathVariable("roomId") Long roomId, @Valid @RequestBody InviteRequest request,
+                               @AuthenticationPrincipal UserDetails user) {
+        MembershipChange change = chatRoomService.invite(roomId, requireLogin(user), request.friendIds());
+        if (!change.added().isEmpty()) {
+            notify(change.added(), RoomEvent.created(change.room(), change.actorId()));
+            notifyMembersChanged(change);
+        }
+        return change.room();
+    }
+
+    /** 방장이 참여자 내보내기 → 그 사람 목록에서 방이 사라지고 실시간 메시지도 끊김 */
+    @DeleteMapping("/{roomId}/members/{memberId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void kick(@PathVariable("roomId") Long roomId, @PathVariable("memberId") Long memberId,
+                     @AuthenticationPrincipal UserDetails user) {
+        removed(chatRoomService.kick(roomId, requireLogin(user), memberId));
+    }
+
+    /** 방 나가기 (마지막 사람이 나가면 방 삭제, 방장이 나가면 다음 사람이 방장) */
+    @PostMapping("/{roomId}/leave")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void leave(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
+        removed(chatRoomService.leave(roomId, requireLogin(user)));
     }
 
     /**
@@ -59,22 +115,35 @@ public class ChatRoomApiController {
         var result = chatRoomService.openDirect(requireLogin(user), request.friendId());
         if (result.created()) {
             messagingTemplate.convertAndSendToUser(result.partnerUsername(), USER_ROOM_QUEUE,
-                    RoomEvent.created(result.forPartner()));
+                    RoomEvent.created(result.forPartner(), result.actorId()));
         }
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.forMe());
     }
 
-    /** 방 삭제 (공개 방: 만든 사람 / 1:1 방: 두 참여자). 성공 시 204 + 삭제 알림 */
+    /** 방 삭제 (단체방: 방장, 공개 방은 관리자도 / 1:1 방: 두 참여자). 성공 시 204 + 참여자들에게 삭제 알림 */
     @DeleteMapping("/{roomId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
         var deleted = chatRoomService.delete(roomId, requireLogin(user));
-        RoomEvent event = RoomEvent.deleted(roomId);
-        if (deleted.direct()) {
-            deleted.participantUsernames().forEach(u -> messagingTemplate.convertAndSendToUser(u, USER_ROOM_QUEUE, event));
-        } else {
-            messagingTemplate.convertAndSend(ROOM_LIST_TOPIC, event);
+        notify(deleted.participantUsernames(), RoomEvent.deleted(roomId));
+    }
+
+    // ---------- 알림 ----------
+
+    private void removed(MembershipChange change) {
+        subscriptionGuard.revoke(change.removed(), change.roomId());
+        notify(List.of(change.removed()), RoomEvent.removed(change.roomId(), change.actorId()));
+        if (!change.roomDeleted()) {
+            notifyMembersChanged(change);
         }
+    }
+
+    private void notifyMembersChanged(MembershipChange change) {
+        notify(change.remaining(), RoomEvent.membersChanged(change.roomId(), change.memberCount(), change.ownerId()));
+    }
+
+    private void notify(Collection<String> usernames, RoomEvent event) {
+        usernames.forEach(u -> messagingTemplate.convertAndSendToUser(u, USER_ROOM_QUEUE, event));
     }
 
     /** skip-login 모드처럼 로그인 정보가 없으면 거부 */

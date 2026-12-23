@@ -100,7 +100,7 @@
     try {
       const s = await api.stats();
       const items = [['회원', s.members], ['관리자', s.admins], ['정지', s.suspended, s.suspended > 0],
-        ['공개 방', s.publicRooms], ['1:1 방', s.directRooms], ['메시지', s.messages]];
+        ['공개 방', s.publicRooms], ['비공개 방', s.privateRooms], ['1:1 방', s.directRooms], ['메시지', s.messages]];
       els.stats.replaceChildren(...items.map(([label, value, warn]) => {
         const card = el('div', 'admin-stat' + (warn ? ' warn' : ''));
         card.append(el('small', null, label), el('strong', null, value.toLocaleString()));

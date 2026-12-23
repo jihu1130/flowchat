@@ -87,13 +87,14 @@ class DirectRoomTest {
     }
 
     @Test
-    @DisplayName("방 목록: 참여자에게만 1:1 방이 보이고, 공개 방은 모두에게 보인다")
+    @DisplayName("방 목록: 1:1 방은 두 참여자에게만, 공개 방은 참여한 사람에게만 (skip-login 목록엔 공개 방)")
     void visibility() {
         Long dm = openAliceBob();
-        Long group = chatRoomService.create(new RoomCreateRequest("공개방"), "carol").id();
+        Long group = chatRoomService.create(RoomCreateRequest.publicRoom("공개방"), "carol").room().id();
+        chatRoomService.join(group, "alice");
 
         assertThat(chatRoomService.findAll("alice")).extracting(RoomResponse::id).contains(dm, group);
-        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).contains(dm, group);
+        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).contains(dm).doesNotContain(group);
         assertThat(chatRoomService.findAll("carol")).extracting(RoomResponse::id).contains(group).doesNotContain(dm);
         assertThat(chatRoomService.findAll()).extracting(RoomResponse::id).contains(group).doesNotContain(dm);
     }

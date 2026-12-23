@@ -6,6 +6,7 @@ import io.github.jihu1130.flowchat.domain.read.entity.RoomReadStatus;
 import io.github.jihu1130.flowchat.domain.read.repository.RoomReadStatusRepository;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
 import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
+import io.github.jihu1130.flowchat.domain.room.repository.RoomMemberRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,7 @@ public class ReadStatusService {
     private final RoomReadStatusRepository readStatusRepository;
     private final ChatRoomRepository chatRoomRepository;
     private final MemberRepository memberRepository;
+    private final RoomMemberRepository roomMemberRepository;
 
     /** 방 id → 안 읽은 메시지 수 (0인 방은 맵에 없음) */
     public Map<Long, Long> unreadCounts(String username) {
@@ -44,7 +46,8 @@ public class ReadStatusService {
         }
         Member member = findMember(username);
         ChatRoom room = chatRoomRepository.findById(roomId)
-                .filter(r -> r.isAccessibleBy(member.getId())) // 남의 1:1 방은 없는 방처럼
+                .filter(r -> r.isDirect() ? r.isDirectParticipant(member.getId()) // 참여하지 않은 방은 없는 방처럼
+                        : roomMemberRepository.existsByRoomIdAndMemberId(r.getId(), member.getId()))
                 .orElseThrow(() -> new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId));
 
         readStatusRepository.findByMemberIdAndRoomId(member.getId(), roomId)

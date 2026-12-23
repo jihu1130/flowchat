@@ -369,3 +369,29 @@ input, textarea { font: inherit; color: inherit; }
 .msg-menu-item.danger { color: #e03131; font-weight: 600; }
 .msg-menu-item.danger:hover { background: #fff0f0; }
 .msg-menu-item.muted { color: var(--muted); }
+
+/* 단체방: 공개 범위, 둘러보기, 방 정보 */
+.visibility-select {
+  padding: 0 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  font: inherit; font-size: 12px; color: var(--text); cursor: pointer;
+}
+.visibility-select:focus { outline: none; border-color: var(--accent); }
+.browse-toggle {
+  margin: 0 14px 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px;
+  background: transparent; color: var(--muted); font-size: 13px; text-align: left;
+}
+.browse-toggle:hover, .browse-toggle.open { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.browse-panel { border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.browse-list { padding: 0 8px 8px; max-height: 260px; overflow-y: auto; }
+.room-list .room-kind { font-size: 11px; opacity: .7; flex-shrink: 0; }
+.room-info-btn {
+  border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 10px;
+  font-size: 12px; color: var(--text); white-space: nowrap;
+}
+.room-info-btn:hover { background: var(--bg); }
+.room-card { width: min(400px, 92vw); max-height: 88vh; overflow-y: auto; }
+.room-card .section-title { margin: 6px 0 0; }
+.room-modal-sub { font-size: 12px !important; margin-top: 2px !important; }
+.room-card .people-list { max-height: 220px; overflow-y: auto; }
+.room-form input { min-width: 0; }
+.room-form .visibility-select { flex-shrink: 0; width: 92px; }

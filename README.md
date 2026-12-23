@@ -11,14 +11,14 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **프로필** — 닉네임, 상태 메시지, 프로필 사진(파일 내용으로 이미지 검증), 비밀번호 변경
 - **친구** — 비슷한 아이디 검색 → 요청 → 수락, 받은/보낸 요청 관리, 친구 삭제, 실시간 알림
 - **1:1 비공개 채팅** — 친구와 두 사람만 보는 방. 참여자가 아니면 REST·WebSocket 모두 차단
-- **공개 채팅방** — 목록 조회(최신순), 생성, 삭제(방을 만든 사람만 가능)
+- **단체방 (공개/비공개)** — 만들 때 공개 범위를 고름. 🔒 비공개는 참여자가 초대한 친구만 보고 들어올 수 있고, 🌐 공개는 "둘러보기"에 이름·인원만 보이며 [참여]해야 메시지를 볼 수 있음. 참여자 목록·친구 초대·방 나가기, 방장은 내보내기·삭제 (방장이 나가면 다음 사람이 방장, 마지막 사람이 나가면 방 삭제). 나가거나 내보내진 사람에게는 열어 둔 화면에도 그 방 실시간 메시지가 더 가지 않음
 - **실시간 채팅** — WebSocket(STOMP)으로 메시지 송수신, 대화 내용 DB 저장
 - **사진·파일 보내기** — 📎 버튼, 붙여넣기(스크린샷), 끌어다 놓기. 10MB 이하. 사진은 말풍선에 바로 보이고 그 밖의 파일은 내려받기 카드. 방에 들어갈 수 있는 사람만 열 수 있음 (사진 여부는 파일 이름이 아닌 실제 내용으로 판별, 그 밖의 파일은 항상 다운로드로만 제공)
 - **메시지 수정·삭제** — 수정은 내 메시지만, 인스타 DM처럼 아래 입력창에서 (Enter 저장, Esc 취소, 빈 입력창에서 ↑ 키로 마지막 메시지 수정, 쓰던 글은 보관 후 복원). 삭제는 메뉴에서 **모두에게서 삭제**(내 메시지, 관리자는 공개 방 전체) 또는 **나에게서 삭제**(남의 메시지도 가능, 내 화면에서만). 지운 메시지는 자리 표시 없이 사라지고 다른 사람 화면에도 실시간 반영
-- **방 목록 실시간 갱신** — 다른 사람이 방을 만들거나 지우면 새로고침 없이 반영, 보던 방이 삭제되면 바로 닫힘
+- **방 목록 실시간 갱신** — 초대·참여·나가기·삭제가 관계있는 사람의 목록에만 새로고침 없이 반영 (참여하지 않은 방의 활동은 알리지 않음), 보던 방이 삭제되면 바로 닫힘
 - **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
 - **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
-- **관리자 페이지 (`/admin`)** — 관리자만 접속. 통계, 회원 목록(10명씩 페이지), 비슷한 아이디·닉네임 검색, 관리자 지정/해제, 계정 정지(즉시 로그아웃·로그인 차단). 모든 공개 방과 그 메시지 삭제 가능 (남의 1:1 방은 관리자도 볼 수 없음)
+- **관리자 페이지 (`/admin`)** — 관리자만 접속. 통계, 회원 목록(10명씩 페이지), 비슷한 아이디·닉네임 검색, 관리자 지정/해제, 계정 정지(즉시 로그아웃·로그인 차단). 공개 방은 참여 없이 열람·메시지 삭제·방 삭제 가능 (비공개 방과 남의 1:1 방은 관리자도 볼 수 없음)
 - **입력 중 표시** — 같은 방 사람이 입력하면 "OO님이 입력 중..." 표시 (저장하지 않음, 5초간 소식 없으면 사라짐)
 - **안 읽은 메시지 수** — 방 목록에 숫자 배지, 브라우저 탭 제목에 전체 개수, 실시간 갱신
 - **아이디 검색 순서** — 친구 검색·관리자 검색 모두 같음 → 앞부분 → 포함 → 오타 허용 순 (예: `abcd`는 `abc`로도, `abd`로도 찾음 — 더 비슷한 아이디가 먼저)
@@ -40,7 +40,7 @@ src/main/java/io/github/jihu1130/flowchat
 ├─ domain
 │  ├─ member     회원가입, 로그인(UserDetailsService), 프로필/사진/비밀번호
 │  ├─ friend     친구 검색/요청/수락/삭제
-│  ├─ room       공개 방·1:1 방 생성/조회/삭제, 방 접근 권한(RoomAccessService)
+│  ├─ room       단체방(공개/비공개)·1:1 방, 참여자(RoomMember)·초대·나가기, 방 접근 권한(RoomAccessService)
 │  ├─ message    메시지 저장/조회(페이징), STOMP 메시지 처리
 │  ├─ presence   방 접속자 추적 (WebSocket 구독 이벤트)
 │  ├─ read       읽음 위치 저장, 안 읽은 메시지 수
@@ -111,7 +111,7 @@ app:
 ./gradlew bootRun        # Windows: gradlew.bat bootRun
 ```
 
-브라우저에서 http://localhost:8888 접속 → 회원가입 → 로그인 → 공개 채팅방 만들기, 또는 친구 탭에서 친구 추가 후 1:1 채팅
+브라우저에서 http://localhost:8888 접속 → 회원가입 → 로그인 → 단체방 만들기(비공개/공개)·공개 방 둘러보기, 또는 친구 탭에서 친구 추가 후 1:1 채팅
 
 #### 개발용 옵션
 - `application-secret.yaml`에 `app.security.skip-login: true` → 로그인 화면 없이 접속 (로컬 전용)
@@ -144,10 +144,14 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | DELETE | `/api/friends/requests/{id}`, `/api/friends/{friendId}` | 요청 거절·취소, 친구 삭제 |
 | GET | `/api/admin/stats`, `/api/admin/members?query=&page=` | (관리자) 통계, 회원 목록 (10명씩) |
 | PATCH | `/api/admin/members/{id}/role`, `/api/admin/members/{id}/suspended` | (관리자) 권한 변경, 정지/해제 |
-| GET | `/api/rooms` | 채팅방 목록 (공개 방 + 내 1:1 방, 안 읽은 수 포함) |
-| POST | `/api/rooms` | 공개 채팅방 생성 |
+| GET | `/api/rooms` | 내 채팅 목록 (참여한 단체방 + 내 1:1 방, 안 읽은 수 포함) |
+| GET | `/api/rooms/public?query=` | 공개 방 둘러보기 (참여 전) |
+| POST | `/api/rooms/{roomId}/join`, `/api/rooms/{roomId}/leave` | 공개 방 참여 / 방 나가기 |
+| GET / POST | `/api/rooms/{roomId}/members` | 참여자 목록 / 친구 초대 |
+| DELETE | `/api/rooms/{roomId}/members/{memberId}` | 내보내기 (방장) |
+| POST | `/api/rooms` | 단체방 만들기 (공개/비공개, 친구 초대 함께) |
 | POST | `/api/rooms/direct` | 친구와 1:1 방 열기 |
-| DELETE | `/api/rooms/{roomId}` | 채팅방 삭제 (공개 방: 방장, 1:1 방: 참여자) |
+| DELETE | `/api/rooms/{roomId}` | 채팅방 삭제 (단체방: 방장, 1:1 방: 참여자) |
 | GET | `/api/rooms/{roomId}/messages?before=&size=` | 메시지 조회 (페이징) |
 | PATCH / DELETE | `/api/rooms/{roomId}/messages/{messageId}` | 내 메시지 수정 / 모두에게서 삭제 |
 | DELETE | `/api/rooms/{roomId}/messages/{messageId}/for-me` | 나에게서 삭제 (남의 메시지도 가능) |
@@ -160,6 +164,5 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | STOMP SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 (입장/퇴장) |
 | STOMP SEND | `/app/chat.typing` | 입력 중 / 멈춤 알림 `{roomId, typing}` |
 | STOMP SUBSCRIBE | `/topic/rooms/{roomId}/typing` | 방에서 누가 입력 중인지 |
-| STOMP SUBSCRIBE | `/topic/rooms` | 공개 방 생성/삭제, 새 메시지 알림 (안 읽은 수) |
-| STOMP SUBSCRIBE | `/user/queue/rooms` | 나에게만: 1:1 방 생성/삭제/새 메시지 |
+| STOMP SUBSCRIBE | `/user/queue/rooms` | 나에게만: 내 목록의 방 생김/삭제/나감, 참여자 변경, 새 메시지 (참여한 방만) |
 | STOMP SUBSCRIBE | `/user/queue/friends` | 나에게만: 친구 요청/수락 등 알림 |

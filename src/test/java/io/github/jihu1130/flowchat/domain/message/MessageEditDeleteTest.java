@@ -51,7 +51,9 @@ class MessageEditDeleteTest {
         memberService.signup(new SignupRequest("alice", "앨리스", "password123"));
         memberService.signup(new SignupRequest("bob", "밥", "password123"));
         memberService.signup(new SignupRequest("carol", "캐롤", "password123"));
-        roomId = chatRoomService.create(new RoomCreateRequest("방"), "alice").id();
+        roomId = chatRoomService.create(RoomCreateRequest.publicRoom("방"), "alice").room().id();
+        chatRoomService.join(roomId, "bob");
+        chatRoomService.join(roomId, "carol");
     }
 
     private MessageResponse send(String user, Long room, String text) {
@@ -170,7 +172,7 @@ class MessageEditDeleteTest {
     @Test
     @DisplayName("주소의 방과 메시지의 방이 다르면 404 (다른 방 메시지를 끼워 넣어 수정 방지)")
     void wrongRoom() {
-        Long otherRoom = chatRoomService.create(new RoomCreateRequest("다른방"), "alice").id();
+        Long otherRoom = chatRoomService.create(new RoomCreateRequest("다른방"), "alice").room().id();
         MessageResponse m = send("alice", otherRoom, "다른 방 메시지");
 
         assertThatThrownBy(() -> chatMessageService.edit("alice", roomId, m.id(), "x"))

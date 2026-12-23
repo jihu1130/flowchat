@@ -67,7 +67,7 @@ public class ChatMessageApiController {
                                           @RequestParam(name = "content", required = false) String content,
                                           @AuthenticationPrincipal UserDetails user) {
         String username = requireLogin(user);
-        var room = roomAccessService.requireAccess(roomId, username);
+        var room = roomAccessService.requireMember(roomId, username);
         MessageResponse saved = chatMessageService.sendAttachment(username, roomId, file, content);
         messageBroadcaster.created(room, saved);
         return saved;

@@ -34,7 +34,7 @@ class ChatMessageServiceTest {
     void setUp() {
         memberService.signup(new SignupRequest("alice", "앨리스", "password123"));
         memberService.signup(new SignupRequest("bob", "밥", "password123"));
-        roomId = chatRoomService.create(new RoomCreateRequest("테스트방"), "alice").id();
+        roomId = chatRoomService.create(new RoomCreateRequest("테스트방"), "alice").room().id();
     }
 
     @Test
