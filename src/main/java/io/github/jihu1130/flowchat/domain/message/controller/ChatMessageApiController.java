@@ -43,17 +43,46 @@ public class ChatMessageApiController {
      * 방의 메시지 한 페이지 (오래된 순).
      * - 처음 방에 들어갈 때: before 없이 → 최신 size개
      * - 위로 스크롤할 때:   before=지금 화면의 가장 오래된 메시지 id → 그보다 이전 size개
-     * 받은 개수가 size보다 적으면 더 이전 메시지가 없다는 뜻
-     * 1:1 방은 참여자만 조회 가능 (아니면 404)
+     * - 검색 결과로 이동할 때: around=그 메시지 id → 그 메시지와 앞뒤 (size/2개씩 정도)
+     * - 중간에서 아래로 스크롤할 때: after=지금 화면의 가장 새 메시지 id → 그보다 새 size개
+     * before/after/around 중 하나만. 받은 개수가 size(around는 size/2)보다 적으면 그 방향 끝에 닿았다는 뜻
+     * 참여한 방만 조회 가능 (아니면 404/403)
      */
     @GetMapping
     public List<MessageResponse> list(@PathVariable("roomId") Long roomId,
                                       @RequestParam(name = "before", required = false) Long before,
+                                      @RequestParam(name = "after", required = false) Long after,
+                                      @RequestParam(name = "around", required = false) Long around,
                                       @RequestParam(name = "size", defaultValue = "" + ChatMessageService.DEFAULT_PAGE_SIZE) int size,
                                       @AuthenticationPrincipal UserDetails user) {
         String username = user == null ? null : user.getUsername();
         roomAccessService.requireAccess(roomId, username);
+        int cursors = (before != null ? 1 : 0) + (after != null ? 1 : 0) + (around != null ? 1 : 0);
+        if (cursors > 1) {
+            throw new IllegalArgumentException("before, after, around 중 하나만 쓸 수 있습니다");
+        }
+        if (around != null) {
+            return chatMessageService.findAround(roomId, around, size, username);
+        }
+        if (after != null) {
+            return chatMessageService.findAfter(roomId, after, size, username);
+        }
         return chatMessageService.findByRoom(roomId, before, size, username);
+    }
+
+    /**
+     * 방 안 메시지 검색: 글 내용 또는 첨부 파일 이름에 query가 들어간 메시지 (대소문자 무시), 최신순.
+     * 더 이전 결과는 before=받은 결과 중 가장 오래된 id. 결과를 누르면 list?around={id}로 그 자리를 보여 주면 됨
+     */
+    @GetMapping("/search")
+    public List<MessageResponse> search(@PathVariable("roomId") Long roomId,
+                                        @RequestParam(name = "query") String query,
+                                        @RequestParam(name = "before", required = false) Long before,
+                                        @RequestParam(name = "size", defaultValue = "20") int size,
+                                        @AuthenticationPrincipal UserDetails user) {
+        String username = user == null ? null : user.getUsername();
+        roomAccessService.requireAccess(roomId, username);
+        return chatMessageService.search(roomId, query, before, size, username);
     }
 
     /**

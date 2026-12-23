@@ -50,6 +50,36 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     List<ChatMessage> findBefore(@Param("roomId") Long roomId, @Param("beforeId") Long beforeId,
                                  @Param("viewerId") Long viewerId, Pageable pageable);
 
+    /** afterId보다 새 메시지 N개 (오래된 순) — 검색 결과로 중간에 들어간 뒤 아래로 스크롤할 때 (보일 메시지만) */
+    @Query("""
+            select m from ChatMessage m
+            join fetch m.sender
+            where m.room.id = :roomId and m.id > :afterId
+              and m.deleted = false
+              and not exists (select 1 from HiddenMessage h where h.message = m and h.member.id = :viewerId)
+            order by m.id asc
+            """)
+    List<ChatMessage> findAfter(@Param("roomId") Long roomId, @Param("afterId") Long afterId,
+                                @Param("viewerId") Long viewerId, Pageable pageable);
+
+    /**
+     * 방 안 검색: 글 내용 또는 첨부 파일 이름에 검색어 포함 (대소문자 무시), 최신순.
+     * pattern은 서비스에서 %, _ 를 ! 로 이스케이프한 "%검색어%" (escape 문자는 DB마다 해석이 다른 \ 대신 !)
+     * 보일 메시지만 (삭제됨·나에게서 삭제 제외)
+     */
+    @Query("""
+            select m from ChatMessage m
+            join fetch m.sender
+            where m.room.id = :roomId and m.id < :beforeId
+              and m.deleted = false
+              and not exists (select 1 from HiddenMessage h where h.message = m and h.member.id = :viewerId)
+              and (lower(m.content) like lower(:pattern) escape '!'
+                   or lower(m.attachment.originalName) like lower(:pattern) escape '!')
+            order by m.id desc
+            """)
+    List<ChatMessage> search(@Param("roomId") Long roomId, @Param("pattern") String pattern,
+                             @Param("beforeId") Long beforeId, @Param("viewerId") Long viewerId, Pageable pageable);
+
     /** 방의 첨부 파일 저장 이름들 (방 삭제 시 디스크 파일도 지우기 위해) */
     @Query("select m.attachment.storedName from ChatMessage m where m.room.id = :roomId and m.attachment.storedName is not null")
     List<String> findAttachmentNamesByRoomId(@Param("roomId") Long roomId);

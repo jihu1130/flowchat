@@ -77,6 +77,76 @@ public class ChatMessageService {
                 .toList();
     }
 
+    /**
+     * afterId보다 새 메시지 한 페이지 (오래된 순). 검색 결과로 대화 중간에 들어간 뒤 아래로 스크롤할 때.
+     * 받은 개수가 size보다 적으면 최신 메시지까지 다 온 것
+     */
+    public List<MessageResponse> findAfter(Long roomId, Long afterId, int size, String viewerUsername) {
+        checkPage(roomId, size);
+        return chatMessageRepository.findAfter(roomId, afterId, viewerId(viewerUsername), PageRequest.of(0, size)).stream()
+                .map(MessageResponse::from)
+                .toList();
+    }
+
+    /**
+     * 특정 메시지 앞뒤 (오래된 순): 그 메시지 + 이전 size/2개 + 이후 size/2개 정도.
+     * 검색 결과를 눌러 그 자리로 이동할 때. 그 메시지가 안 보이는 메시지(삭제·다른 방·나에게서 삭제)면 404
+     */
+    public List<MessageResponse> findAround(Long roomId, Long messageId, int size, String viewerUsername) {
+        checkPage(roomId, size);
+        Long viewerId = viewerId(viewerUsername);
+        int half = Math.max(1, size / 2);
+        // messageId 포함해서 그 이전 (최신순으로 받아 뒤집기)
+        List<ChatMessage> older = new ArrayList<>(
+                chatMessageRepository.findBefore(roomId, messageId + 1, viewerId, PageRequest.of(0, half + 1)));
+        if (older.isEmpty() || !older.get(0).getId().equals(messageId)) {
+            throw new NoSuchElementException("메시지를 찾을 수 없습니다: " + messageId);
+        }
+        Collections.reverse(older);
+        List<ChatMessage> newer = chatMessageRepository.findAfter(roomId, messageId, viewerId, PageRequest.of(0, half));
+        List<ChatMessage> all = new ArrayList<>(older);
+        all.addAll(newer);
+        return all.stream().map(MessageResponse::from).toList();
+    }
+
+    public static final int MAX_SEARCH_LENGTH = 100;
+
+    /**
+     * 방 안 검색: 글 내용 또는 첨부 파일 이름에 검색어가 들어간 메시지 (대소문자 무시), 최신순 한 페이지.
+     * 더 이전 결과는 beforeId = 받은 결과 중 가장 오래된 id. 보일 메시지만 (삭제됨·나에게서 삭제 제외)
+     * @throws IllegalArgumentException 빈 검색어, 100자 초과 (400)
+     */
+    public List<MessageResponse> search(Long roomId, String query, Long beforeId, int size, String viewerUsername) {
+        checkPage(roomId, size);
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) {
+            throw new IllegalArgumentException("검색어를 입력하세요");
+        }
+        if (q.length() > MAX_SEARCH_LENGTH) {
+            throw new IllegalArgumentException("검색어는 " + MAX_SEARCH_LENGTH + "자 이하여야 합니다");
+        }
+        // % _ 는 LIKE 와일드카드라 그대로 쓰면 "모든 메시지"가 걸리므로 글자 그대로 찾도록 이스케이프
+        String pattern = "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        return chatMessageRepository.search(roomId, pattern, beforeId == null ? Long.MAX_VALUE : beforeId,
+                        viewerId(viewerUsername), PageRequest.of(0, size)).stream()
+                .map(MessageResponse::from)
+                .toList();
+    }
+
+    private void checkPage(Long roomId, int size) {
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("size는 1~" + MAX_PAGE_SIZE + " 사이여야 합니다");
+        }
+        if (!chatRoomRepository.existsById(roomId)) {
+            throw new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId);
+        }
+    }
+
+    private Long viewerId(String viewerUsername) {
+        return viewerUsername == null ? null
+                : memberRepository.findByUsername(viewerUsername).map(Member::getId).orElse(null);
+    }
+
     /** 메시지 저장 후 브로드캐스트할 응답 반환. username은 로그인 정보에서 꺼낸 값 */
     @Transactional
     public MessageResponse send(String username, ChatSendRequest request) {
