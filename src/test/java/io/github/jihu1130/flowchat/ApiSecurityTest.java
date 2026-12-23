@@ -48,26 +48,38 @@ class ApiSecurityTest {
     // ---------- 로그인 / 회원가입 ----------
 
     @Test
-    @DisplayName("로그인하지 않으면 채팅 화면과 API 모두 로그인 화면으로 보낸다")
+    @DisplayName("로그인하지 않으면 채팅 화면(/chat.html)과 API 모두 로그인 화면으로 보낸다")
     void notLoggedIn_redirectsToLogin() throws Exception {
-        mvc.perform(get("/")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
+        mvc.perform(get("/chat.html")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
         mvc.perform(get("/api/rooms")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
+        mvc.perform(get("/api/me/profile")).andExpect(status().is3xxRedirection()); // /api/me 아래 다른 경로는 그대로 막힘
     }
 
     @Test
-    @DisplayName("로그인/가입 화면과 정적 리소스는 로그인 없이 열린다")
+    @DisplayName("소개 페이지(/), 로그인/가입 화면, 정적 리소스는 로그인 없이 열린다")
     void publicPages() throws Exception {
+        mvc.perform(get("/")).andExpect(status().isOk());
+        mvc.perform(get("/index.html")).andExpect(status().isOk());
         mvc.perform(get("/login")).andExpect(status().isOk());
         mvc.perform(get("/signup")).andExpect(status().isOk());
         mvc.perform(get("/css/auth.css")).andExpect(status().isOk());
     }
 
     @Test
-    @DisplayName("가입한 계정으로 로그인하면 채팅 화면(/)으로 이동한다")
+    @DisplayName("소개 페이지가 쓰는 GET /api/me: 로그인 안 했으면 204, 했으면 내 정보")
+    void me_forLanding() throws Exception {
+        mvc.perform(get("/api/me")).andExpect(status().isNoContent());
+        mvc.perform(get("/api/me").with(user("owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("owner"));
+    }
+
+    @Test
+    @DisplayName("가입한 계정으로 로그인하면 채팅 화면(/chat.html)으로 이동한다")
     void login_success() throws Exception {
         mvc.perform(formLogin("/login").user("owner").password("password123"))
                 .andExpect(authenticated().withUsername("owner"))
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/chat.html"));
     }
 
     @Test

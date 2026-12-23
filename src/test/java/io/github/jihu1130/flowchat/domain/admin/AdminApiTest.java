@@ -188,7 +188,7 @@ class AdminApiTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"suspended\":false}"))
                 .andExpect(status().isOk());
         mvc.perform(formLogin("/login").user("alice").password("password123"))
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/chat.html"));
     }
 
     // ---------- 공개 방 / 메시지 관리 ----------

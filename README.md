@@ -56,7 +56,7 @@ Dockerfile, docker-compose.yml, .env.example   Docker 실행 설정
 uploads/         업로드 저장 폴더 (profile: 프로필 사진, chat: 채팅 첨부 — 실행 시 자동 생성, git 제외)
 
 src/main/resources
-├─ static        채팅 화면 (index.html, css, js)
+├─ static        소개 페이지(index.html, 누구나), 채팅 화면(chat.html, 로그인 필요), 관리자 페이지(admin.html), css, js
 ├─ templates     로그인 / 회원가입 화면 (Thymeleaf)
 └─ application.yaml
 ```
@@ -113,7 +113,7 @@ app:
 ./gradlew bootRun        # Windows: gradlew.bat bootRun
 ```
 
-브라우저에서 http://localhost:8888 접속 → 회원가입 → 로그인 → 단체방 만들기(비공개/공개)·공개 방 둘러보기, 또는 친구 탭에서 친구 추가 후 1:1 채팅
+브라우저에서 http://localhost:8888 접속(소개 페이지) → 회원가입 → 로그인(채팅 화면 `/chat.html`로 이동) → 단체방 만들기(비공개/공개)·공개 방 둘러보기, 또는 친구 탭에서 친구 추가 후 1:1 채팅
 
 #### 개발용 옵션
 - `application-secret.yaml`에 `app.security.skip-login: true` → 로그인 화면 없이 접속 (로컬 전용)
