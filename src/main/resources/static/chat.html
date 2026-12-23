@@ -128,7 +128,7 @@
         <div id="browse-panel" class="browse-panel" hidden>
           <form id="browse-form" class="room-form">
             <input id="browse-input" maxlength="30" placeholder="공개 방 이름 검색" autocomplete="off">
-            <button type="submit" aria-label="공개 방 검색">⌕</button>
+            <button type="submit" aria-label="공개 방 검색"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg></button>
           </form>
           <ul id="browse-list" class="people-list browse-list"></ul>
         </div>
@@ -139,7 +139,7 @@
       <section id="panel-friends" class="panel" hidden>
         <form id="friend-search-form" class="room-form">
           <input id="friend-search-input" maxlength="20" placeholder="친구 아이디로 검색" required autocomplete="off">
-          <button type="submit" aria-label="검색">⌕</button>
+          <button type="submit" aria-label="친구 검색"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg></button>
         </form>
         <div id="friend-search-result"></div>
 
@@ -164,6 +164,10 @@
           <h2 id="room-title">채팅방을 선택하세요</h2>
           <p id="room-subtitle" class="room-subtitle" hidden></p>
         </div>
+        <button id="search-btn" class="search-btn" type="button" hidden aria-label="이 방에서 메시지 검색" title="메시지 검색 (Ctrl+F)"
+                aria-expanded="false" aria-controls="search-panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg>
+        </button>
         <button id="room-info-btn" class="room-info-btn" type="button" hidden title="참여자 · 초대 · 나가기">
           <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.6-3.3 3.2-5.5 6.5-5.5s5.9 2.2 6.5 5.5"/><path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.4c2 .8 3.2 2.6 3.5 5.1"/></g></svg>
           <span id="room-member-count">0</span>
@@ -178,9 +182,29 @@
         <span id="conn-status" class="status off">연결 안 됨</span>
       </header>
 
-      <section id="messages" class="messages">
-        <div class="empty">왼쪽에서 채팅방을 고르거나, 친구 탭에서 1:1 채팅을 시작해 보세요.</div>
-      </section>
+      <div class="messages-wrap">
+        <section id="messages" class="messages">
+          <div class="empty">왼쪽에서 채팅방을 고르거나, 친구 탭에서 1:1 채팅을 시작해 보세요.</div>
+        </section>
+
+        <!-- 방 안 메시지 검색: 대화 위에 뜨는 패널 -->
+        <div id="search-panel" class="search-panel" role="dialog" aria-label="메시지 검색" hidden>
+          <form id="search-form" class="search-form" role="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg>
+            <input id="search-input" type="search" maxlength="100" placeholder="이 방에서 찾기 (글, 파일 이름)" autocomplete="off" aria-label="검색어">
+            <button id="search-close" class="icon-btn" type="button" aria-label="검색 닫기" title="닫기 (Esc)">×</button>
+          </form>
+          <p id="search-status" class="search-status" aria-live="polite" hidden></p>
+          <ul id="search-results" class="search-results"></ul>
+          <button id="search-more" class="search-more" type="button" hidden>이전 결과 더 보기</button>
+        </div>
+
+        <!-- 대화 중간을 보고 있을 때: 최신으로 돌아가기 / 그사이 온 새 메시지 수 -->
+        <button id="jump-latest" class="jump-latest" type="button" hidden>
+          <span id="jump-latest-text">최신 메시지로</span>
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5v7M2.8 6.5L6 9.7l3.2-3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
 
       <div id="typing-indicator" class="typing-indicator" aria-live="polite" hidden></div>
       <div id="edit-banner" class="edit-banner" hidden>

@@ -76,13 +76,25 @@
     /** 친구와의 1:1 방 열기 (있으면 기존 방) */
     openDirect: (friendId) => request('POST', '/api/rooms/direct', { friendId }),
     deleteRoom: (roomId) => request('DELETE', `/api/rooms/${roomId}`),
-    /** 메시지 한 페이지 (오래된 순). before: 이 id보다 이전, size: 개수 */
-    getMessages(roomId, { before, size } = {}) {
+    /**
+     * 메시지 한 페이지 (오래된 순). 셋 중 하나만: before(이 id보다 이전) / after(이 id보다 이후) / around(이 메시지 앞뒤).
+     * 아무것도 없으면 최신 size개
+     */
+    getMessages(roomId, { before, after, around, size } = {}) {
       const q = new URLSearchParams();
       if (before != null) q.set('before', before);
+      if (after != null) q.set('after', after);
+      if (around != null) q.set('around', around);
       if (size != null) q.set('size', size);
       const qs = q.toString();
       return request('GET', `/api/rooms/${roomId}/messages${qs ? `?${qs}` : ''}`);
+    },
+    /** 방 안 메시지 검색 (글·파일 이름, 최신순). before: 이 id보다 이전 결과 */
+    searchMessages(roomId, { query, before, size } = {}) {
+      const q = new URLSearchParams({ query });
+      if (before != null) q.set('before', before);
+      if (size != null) q.set('size', size);
+      return request('GET', `/api/rooms/${roomId}/messages/search?${q}`);
     },
     /** 내 메시지 수정 / 삭제 → 바뀐 메시지 */
     editMessage: (roomId, messageId, content) => request('PATCH', `/api/rooms/${roomId}/messages/${messageId}`, { content }),
@@ -315,9 +327,26 @@
       const members = [member(db.me, true), member(people[7], true), member(people[8], false)];
       return delay({ roomId, onlineCount: members.filter((m) => m.online).length, total: members.length, members });
     },
-    getMessages(roomId, { before, size = 50 } = {}) {
-      const all = db.messages.filter((m) => m.roomId === roomId && (before == null || m.id < before));
+    getMessages(roomId, { before, after, around, size = 50 } = {}) {
+      const room = db.messages.filter((m) => m.roomId === roomId);
+      if (around != null) { // 서버와 같이: 그 메시지 + 앞뒤 절반씩
+        const i = room.findIndex((m) => m.id === around);
+        if (i < 0) return fail('메시지를 찾을 수 없습니다', 404);
+        const half = Math.floor(size / 2);
+        return delay(room.slice(Math.max(0, i - half), i + 1 + half));
+      }
+      if (after != null) return delay(room.filter((m) => m.id > after).slice(0, size)); // 그 이후 가장 오래된 size개
+      const all = room.filter((m) => before == null || m.id < before);
       return delay(all.slice(-size)); // 서버와 같이: 조건에 맞는 것 중 최신 size개, 오래된 순
+    },
+    searchMessages(roomId, { query, before, size = 20 } = {}) {
+      const q = query.trim().toLowerCase();
+      if (!q || q.length > 100) return fail('검색어는 1~100자로 입력하세요', 400);
+      const hits = db.messages
+        .filter((m) => m.roomId === roomId && !m.deleted && (before == null || m.id < before))
+        .filter((m) => (m.content || '').toLowerCase().includes(q) || (m.attachment?.name || '').toLowerCase().includes(q))
+        .reverse(); // 최신순
+      return delay(hits.slice(0, size));
     },
     connect(handlers) {
       setTimeout(handlers.onConnect, 300);

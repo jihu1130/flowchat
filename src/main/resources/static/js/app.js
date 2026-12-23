@@ -22,6 +22,9 @@
     roomAvatar: $('room-avatar'), roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
     status: $('conn-status'), back: $('back'),
     messages: $('messages'), msgForm: $('message-form'), msgInput: $('message-input'),
+    searchBtn: $('search-btn'), searchPanel: $('search-panel'), searchForm: $('search-form'), searchInput: $('search-input'),
+    searchClose: $('search-close'), searchStatus: $('search-status'), searchResults: $('search-results'), searchMore: $('search-more'),
+    jumpLatest: $('jump-latest'), jumpLatestText: $('jump-latest-text'),
     attachBtn: $('attach-btn'), attachInput: $('attach-input'), sendBtn: $('send-btn'), charOver: $('char-over'),
     editBanner: $('edit-banner'), editPreview: $('edit-preview'), editCancel: $('edit-cancel'),
     typingIndicator: $('typing-indicator'),
@@ -47,6 +50,10 @@
     messages: [],        // 현재 방에서 화면에 있는 메시지 (오래된 순)
     hasMore: false,      // 더 이전 메시지가 남아 있는지
     loadingOlder: false, // 이전 메시지 불러오는 중
+    atLatest: true,      // 화면 맨 아래가 최신 메시지인지 (검색 결과로 대화 중간에 가면 false)
+    loadingNewer: false, // 대화 중간에서 아래로 더 새 메시지 불러오는 중
+    bufferedNew: [],     // 대화 중간에 있는 동안 실시간으로 온 메시지 (최신까지 내려가면 붙임)
+    viewSeq: 0,          // 메시지 목록 요청 번호 (최신/이동을 연달아 누를 때 옛 응답 무시)
     presenceMembers: [], // 현재 방 참여자 [{ id, nickname, profileImageUrl, online }]
     presencePending: null, // 목록을 받는 동안 온 온라인/오프라인 알림 (받는 중이 아니면 null)
     presenceSeq: 0, // 목록 요청 번호 (늦게 온 옛 응답 무시용)
@@ -62,6 +69,9 @@
   };
 
   const PAGE_SIZE = 50;
+  // 방 안 메시지 검색 상태 (closeRoom 등에서 먼저 쓰일 수 있어 위에 둠)
+  const SEARCH_SIZE = 20;
+  const search = { query: '', results: [], hasMore: false, loading: false, seq: 0, timer: null, activeId: null };
   const myId = () => state.me?.id ?? null;
 
   // 좁은 화면(휴대폰)에서는 Shift+Enter 안내가 두 줄로 넘치고 쓸 일도 없으니 짧게
@@ -563,9 +573,15 @@
     state.unsubscribe?.();
     state.unsubscribe = null;
     resetMembers();
+    closeSearch();
+    state.viewSeq++;
     state.currentRoom = null;
     state.messages = [];
     state.hasMore = false;
+    state.atLatest = true;
+    state.bufferedNew = [];
+    els.searchBtn.hidden = true;
+    els.jumpLatest.hidden = true;
     setRoomHeader(null);
     els.msgForm.hidden = true;
     els.messages.innerHTML = '<div class="empty">왼쪽에서 채팅방을 고르거나, 친구 탭에서 1:1 채팅을 시작해 보세요.</div>';
@@ -1180,9 +1196,303 @@
     if (state.hasMore && els.messages.scrollHeight <= els.messages.clientHeight) loadOlder();
   }
 
+  const distanceFromBottom = () => els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight;
+
   els.messages.addEventListener('scroll', () => {
     if (els.messages.scrollTop < 80) loadOlder();
+    if (!state.atLatest && distanceFromBottom() < 80) loadNewer();
+    updateJumpButton();
   });
+
+  // ---------- 최신 / 대화 중간 ----------
+  // 보통은 "맨 아래가 최신". 검색 결과로 이동하면 대화 중간을 보게 되고(atLatest=false),
+  // 아래로 내리면 after로 이어 붙이다가 최신까지 오면 다시 atLatest=true.
+
+  /** 최신 메시지 한 페이지를 받아 맨 아래부터 보여 주기 (방 열기, "최신 메시지로") */
+  async function loadLatest(room) {
+    const seq = ++state.viewSeq;
+    try {
+      const list = await api.getMessages(room.id, { size: PAGE_SIZE });
+      if (state.currentRoom !== room || seq !== state.viewSeq) return;
+      state.messages = list;
+      state.hasMore = list.length === PAGE_SIZE;
+      state.atLatest = true;
+      state.bufferedNew = [];
+      renderMessages();
+      scrollToBottom();
+      updateJumpButton();
+      fillViewportIfNeeded();
+      markCurrentRoomRead(); // 최신 메시지까지 읽음 저장
+    } catch (err) {
+      console.error(err);
+      if (state.currentRoom === room) els.messages.innerHTML = '<div class="empty">메시지를 불러오지 못했어요</div>';
+    }
+  }
+
+  /** 실시간으로 온 새 메시지 (내가 보낸 파일 응답 포함). 대화 중간을 보고 있으면 화면에 붙이지 않고 모아 둠 */
+  function addLiveMessage(m) {
+    if (state.messages.some((x) => x.id === m.id) || state.bufferedNew.some((x) => x.id === m.id)) return; // 이미 있음
+    if (!state.atLatest) {
+      if (isMine(m)) { loadLatest(state.currentRoom); return; } // 내가 보냈으면 최신으로 돌아가서 보여 줌
+      state.bufferedNew.push(m);
+      updateJumpButton();
+      return;
+    }
+    const nearBottom = distanceFromBottom() < 120;
+    state.messages.push(m);
+    if (state.messages.length === 1) renderMessages(); // 첫 메시지: 빈 안내 문구 대신 목록 그리기
+    else appendMessage(m);
+    scheduleReadMarkers();
+    if (nearBottom || isMine(m)) scrollToBottom();
+    markCurrentRoomRead(); // 보고 있는 방에 온 메시지는 바로 읽음
+  }
+
+  /** 대화 중간에서 아래로 내렸을 때: 화면의 가장 새 메시지 이후를 이어 붙이기 */
+  async function loadNewer() {
+    const room = state.currentRoom;
+    if (!room || state.atLatest || state.loadingNewer || state.messages.length === 0) return;
+    state.loadingNewer = true;
+    const seq = state.viewSeq;
+    try {
+      const last = state.messages[state.messages.length - 1];
+      const newer = await api.getMessages(room.id, { after: last.id, size: PAGE_SIZE });
+      if (state.currentRoom !== room || seq !== state.viewSeq) return;
+      const fresh = newer.filter((m) => !state.messages.some((x) => x.id === m.id));
+      if (newer.length < PAGE_SIZE) {
+        // 최신까지 다 옴: 그사이 실시간으로 모아 둔 메시지 중 아직 없는 것도 붙이고 "맨 아래가 최신"으로
+        const tail = fresh.length ? fresh[fresh.length - 1].id : last.id;
+        fresh.push(...state.bufferedNew.filter((m) => m.id > tail));
+        state.bufferedNew = [];
+        state.atLatest = true;
+      }
+      state.messages.push(...fresh);
+      fresh.forEach(appendMessage);
+      scheduleReadMarkers();
+      markCurrentRoomRead(); // 서버는 읽은 위치를 앞으로만 옮김
+    } catch (err) {
+      console.error(err);
+      showToast('새 메시지를 불러오지 못했어요');
+    } finally {
+      if (state.currentRoom === room) state.loadingNewer = false;
+      updateJumpButton();
+    }
+    // 이어 붙였는데도 스크롤이 안 생길 만큼 짧으면 한 번 더
+    if (!state.atLatest && distanceFromBottom() < 80) loadNewer();
+  }
+
+  /** 검색 결과 등에서 메시지로 이동: 화면에 있으면 그 자리로, 없으면 그 메시지 앞뒤를 불러옴 */
+  async function jumpToMessage(id) {
+    const room = state.currentRoom;
+    if (!room) return;
+    if (!messageEl(id)) {
+      const seq = ++state.viewSeq;
+      let list;
+      try {
+        list = await api.getMessages(room.id, { around: id, size: PAGE_SIZE });
+      } catch (err) {
+        if (seq === state.viewSeq) showToast(err.status === 404 ? '메시지를 찾을 수 없어요 (삭제됐을 수 있어요)' : '메시지를 불러오지 못했어요');
+        return;
+      }
+      if (state.currentRoom !== room || seq !== state.viewSeq) return;
+      if (state.editing) finishEdit();
+      state.messages = list;
+      state.hasMore = list.length > 0; // 앞이 더 있는지는 위로 올려 봐야 앎 (없으면 빈 응답으로 끝)
+      state.loadingOlder = false;
+      state.loadingNewer = false;
+      state.atLatest = false;
+      renderMessages();
+    }
+    const el = messageEl(id);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    el.classList.remove('flash');
+    void el.offsetWidth; // 같은 메시지를 다시 눌러도 강조가 다시 보이게
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 2300);
+    updateJumpButton();
+    // 그 메시지가 거의 끝에 있어 아래로 내릴 공간이 없으면 바로 이어 붙여 봄
+    if (!state.atLatest && distanceFromBottom() < 80) loadNewer();
+  }
+
+  /** "최신 메시지로" 버튼: 대화 중간이거나, 최신이어도 한 화면 넘게 위에 있을 때 */
+  function updateJumpButton() {
+    const show = !!state.currentRoom && (!state.atLatest || distanceFromBottom() > els.messages.clientHeight * 1.5);
+    els.jumpLatest.hidden = !show;
+    const n = state.bufferedNew.length;
+    els.jumpLatest.classList.toggle('has-new', n > 0);
+    els.jumpLatestText.textContent = n > 0 ? `새 메시지 ${n > 99 ? '99+' : n}개` : '최신 메시지로';
+  }
+
+  els.jumpLatest.addEventListener('click', () => {
+    if (state.atLatest) { scrollToBottom(); updateJumpButton(); return; } // 멀리서 부드럽게 내리면 오래 걸려서 바로
+    loadLatest(state.currentRoom);
+  });
+
+  // ---------- 방 안 메시지 검색 ----------
+
+  function openSearch() {
+    if (!state.currentRoom) return;
+    els.searchPanel.hidden = false;
+    els.searchBtn.setAttribute('aria-expanded', 'true');
+    els.searchInput.focus();
+    els.searchInput.select();
+  }
+  function closeSearch() {
+    els.searchPanel.hidden = true;
+    els.searchBtn.setAttribute('aria-expanded', 'false');
+    clearTimeout(search.timer);
+    search.seq++; // 늦게 온 결과 무시
+    Object.assign(search, { query: '', results: [], hasMore: false, loading: false, activeId: null });
+    els.searchInput.value = '';
+    els.searchResults.innerHTML = '';
+    els.searchStatus.hidden = true;
+    els.searchMore.hidden = true;
+  }
+
+  els.searchBtn.addEventListener('click', () => (els.searchPanel.hidden ? openSearch() : closeSearch()));
+  els.searchClose.addEventListener('click', () => { closeSearch(); els.searchBtn.focus(); });
+  els.searchPanel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeSearch(); els.searchBtn.focus(); }
+  });
+  // Ctrl+F (Mac은 Cmd+F): 방 안에서는 브라우저 찾기 대신 메시지 검색
+  document.addEventListener('keydown', (e) => {
+    const modalOpen = [...document.querySelectorAll('.modal')].some((m) => !m.classList.contains('hidden'));
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && state.currentRoom && !modalOpen) {
+      e.preventDefault();
+      openSearch();
+    }
+  });
+
+  els.searchInput.addEventListener('input', () => {
+    clearTimeout(search.timer);
+    search.timer = setTimeout(() => runSearch(true), 300); // 타자 칠 때마다가 아니라 잠깐 멈추면
+  });
+  els.searchForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearTimeout(search.timer);
+    runSearch(true);
+  });
+  els.searchMore.addEventListener('click', () => runSearch(false));
+  els.searchResults.addEventListener('scroll', () => {
+    const r = els.searchResults;
+    if (search.hasMore && !search.loading && r.scrollHeight - r.scrollTop - r.clientHeight < 60) runSearch(false);
+  });
+
+  function setSearchStatus(text) {
+    els.searchStatus.hidden = !text;
+    els.searchStatus.textContent = text || '';
+  }
+
+  /** reset=true: 새 검색어로 처음부터 / false: 지금 결과의 가장 오래된 것 이전을 이어서 */
+  async function runSearch(reset) {
+    const room = state.currentRoom;
+    if (!room) return;
+    const query = reset ? els.searchInput.value.trim() : search.query;
+    if (reset) {
+      search.seq++;
+      Object.assign(search, { query, results: [], hasMore: false, loading: false, activeId: null });
+      els.searchResults.innerHTML = '';
+      els.searchMore.hidden = true;
+      if (!query) { setSearchStatus(''); return; }
+    } else if (!search.hasMore || search.loading) {
+      return;
+    }
+    const seq = search.seq;
+    search.loading = true;
+    els.searchMore.disabled = true;
+    if (reset) setSearchStatus('찾는 중…');
+    try {
+      const before = search.results.length ? search.results[search.results.length - 1].id : undefined;
+      const list = await api.searchMessages(room.id, { query, before, size: SEARCH_SIZE });
+      if (seq !== search.seq || state.currentRoom !== room) return;
+      search.results.push(...list);
+      search.hasMore = list.length === SEARCH_SIZE;
+      list.forEach((m) => els.searchResults.append(searchHitItem(m, query)));
+      const n = search.results.length;
+      setSearchStatus(n === 0 ? '검색 결과가 없어요' : `${n}${search.hasMore ? '개 넘게' : '개'} 찾았어요 · 최신순`);
+      els.searchMore.hidden = !search.hasMore;
+    } catch (err) {
+      if (seq === search.seq) setSearchStatus(err.message || '검색하지 못했어요');
+    } finally {
+      if (seq === search.seq) {
+        search.loading = false;
+        els.searchMore.disabled = false;
+      }
+    }
+  }
+
+  /** 검색어 부분을 <mark>로 감싼 글 조각 (사용자 글은 textContent로만 넣음). 길면 처음 찾은 곳 앞뒤만 */
+  function highlighted(text, query, around = 40) {
+    const frag = document.createDocumentFragment();
+    const lower = text.toLowerCase();
+    const q = query.toLowerCase();
+    let start = 0;
+    const first = lower.indexOf(q);
+    if (first > around) {
+      start = first - Math.floor(around / 2);
+      frag.append('…');
+    }
+    let i = start;
+    while (i < text.length) {
+      const hit = lower.indexOf(q, i);
+      if (hit < 0) { frag.append(text.slice(i)); break; }
+      frag.append(text.slice(i, hit));
+      const mark = document.createElement('mark');
+      mark.textContent = text.slice(hit, hit + q.length);
+      frag.append(mark);
+      i = hit + q.length;
+    }
+    return frag;
+  }
+
+  const fmtShortDate = (iso) => {
+    const d = new Date(iso);
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString('ko-KR', sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' });
+  };
+
+  function searchHitItem(m, query) {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'search-hit';
+    btn.dataset.id = m.id;
+
+    const body = document.createElement('span');
+    body.className = 'search-hit-body';
+    const head = document.createElement('span');
+    head.className = 'search-hit-head';
+    const who = document.createElement('strong');
+    who.textContent = isMine(m) ? `${m.sender} (나)` : m.sender;
+    const when = document.createElement('time');
+    when.dateTime = m.sentAt;
+    when.textContent = `${fmtShortDate(m.sentAt)} ${fmtTime(m.sentAt)}`;
+    head.append(who, when);
+    body.append(head);
+
+    if (m.attachment) {
+      const file = document.createElement('span');
+      file.className = 'search-hit-file';
+      file.append(m.attachment.type === 'IMAGE' ? '사진 · ' : '파일 · ', highlighted(m.attachment.name, query));
+      body.append(file);
+    }
+    if (m.content) {
+      const text = document.createElement('span');
+      text.className = 'search-hit-text';
+      text.append(highlighted(m.content, query));
+      body.append(text);
+    }
+    btn.append(avatar(m.sender, m.senderProfileImageUrl, 'sm'), body);
+    btn.addEventListener('click', () => {
+      search.activeId = m.id;
+      els.searchResults.querySelectorAll('.search-hit.active').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      if (narrow.matches) { els.searchPanel.hidden = true; els.searchBtn.setAttribute('aria-expanded', 'false'); } // 휴대폰: 패널이 화면을 덮으니 닫고 이동
+      jumpToMessage(m.id);
+    });
+    li.append(btn);
+    return li;
+  }
 
   // ---------- 온라인/오프라인 ----------
   // 온라인 = 앱을 어디서든 열어 둔 상태 (지금 이 방을 보고 있는지와는 무관)
@@ -1299,20 +1609,11 @@
     if (listed) listed.unreadCount = 0; // 들어왔으니 배지 제거
     renderRooms();
 
+    closeSearch();
+    els.searchBtn.hidden = false;
     els.messages.innerHTML = '<div class="empty">불러오는 중…</div>';
-    try {
-      const list = await api.getMessages(room.id, { size: PAGE_SIZE });
-      if (state.currentRoom !== room) return; // 그새 다른 방으로 이동
-      state.messages = list;
-      state.hasMore = list.length === PAGE_SIZE;
-      renderMessages();
-      scrollToBottom();
-      fillViewportIfNeeded();
-      markCurrentRoomRead(); // 최신 메시지까지 읽음 저장
-    } catch (err) {
-      console.error(err);
-      els.messages.innerHTML = '<div class="empty">메시지를 불러오지 못했어요</div>';
-    }
+    await loadLatest(room);
+    if (state.currentRoom !== room) return; // 그새 다른 방으로 이동
 
     if (state.socket) {
       // 목록을 받기 전에 구독해야 그사이 바뀐 온라인 상태를 놓치지 않음
@@ -1323,21 +1624,17 @@
         // 수정/삭제 알림 (새 메시지에는 type이 없음)
         if (m.type === 'MESSAGE_DELETED') {
           if (state.editing?.id === m.message.id) showToast('수정하던 메시지가 삭제됐어요');
+          state.bufferedNew = state.bufferedNew.filter((x) => x.id !== m.message.id);
           removeMessage(m.message.id);
+          updateJumpButton();
           return;
         }
         if (m.type === 'MESSAGE_UPDATED') {
+          state.bufferedNew = state.bufferedNew.map((x) => (x.id === m.message.id ? m.message : x));
           applyMessageChange(m.message);
           return;
         }
-        if (state.messages.some((x) => x.id === m.id)) return; // 이미 있는 메시지
-        const nearBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 120;
-        state.messages.push(m);
-        if (state.messages.length === 1) renderMessages(); // 첫 메시지: 빈 안내 문구 대신 목록 그리기
-        else appendMessage(m);
-        scheduleReadMarkers();
-        if (nearBottom || isMine(m)) scrollToBottom();
-        markCurrentRoomRead(); // 보고 있는 방에 온 메시지는 바로 읽음
+        addLiveMessage(m);
       });
     }
     loadReads(room);
@@ -1498,11 +1795,7 @@
         const saved = await api.sendAttachment(room.id, file, caption);
         if (caption) { els.msgInput.value = ''; autoResize(); stopMyTyping(); caption = ''; }
         // 실시간 알림보다 응답이 먼저 오면 바로 그림 (같은 id가 오면 구독 쪽에서 무시)
-        if (state.currentRoom === room && !state.messages.some((x) => x.id === saved.id)) {
-          state.messages.push(saved);
-          if (state.messages.length === 1) renderMessages(); else appendMessage(saved);
-          scrollToBottom();
-        }
+        if (state.currentRoom === room) addLiveMessage(saved);
       } catch (err) {
         showToast(err.message || `${file.name}을(를) 보내지 못했어요`);
       } finally {
