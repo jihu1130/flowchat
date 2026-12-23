@@ -1118,8 +1118,8 @@
     state.presenceVersion = p.version;
     renderMembers(p.members);
 
-    // 다른 사람의 입장/퇴장 안내 (내 입장/퇴장은 표시하지 않음)
-    if (p.event && p.member && p.member.id !== myId()) {
+    // 다른 사람의 입장/퇴장 안내 (내 입장/퇴장, 1:1 방은 표시하지 않음 — 둘만 있는 방이라 대화 흐름을 끊음)
+    if (p.event && p.member && p.member.id !== myId() && !isDirect(state.currentRoom)) {
       addSystemNotice(`${p.member.nickname}님이 ${p.event === 'JOIN' ? '입장했어요' : '나갔어요'}`);
     }
   }
