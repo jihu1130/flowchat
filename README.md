@@ -14,7 +14,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **공개 채팅방** — 목록 조회(최신순), 생성, 삭제(방을 만든 사람만 가능)
 - **실시간 채팅** — WebSocket(STOMP)으로 메시지 송수신, 대화 내용 DB 저장
 - **사진·파일 보내기** — 📎 버튼, 붙여넣기(스크린샷), 끌어다 놓기. 10MB 이하. 사진은 말풍선에 바로 보이고 그 밖의 파일은 내려받기 카드. 방에 들어갈 수 있는 사람만 열 수 있음 (사진 여부는 파일 이름이 아닌 실제 내용으로 판별, 그 밖의 파일은 항상 다운로드로만 제공)
-- **메시지 수정·삭제** — 내 메시지만, 다른 사람 화면에도 실시간 반영 ("수정됨" / "삭제된 메시지입니다")
+- **메시지 수정·삭제** — 수정은 내 메시지만, 인스타 DM처럼 아래 입력창에서 (Enter 저장, Esc 취소, 빈 입력창에서 ↑ 키로 마지막 메시지 수정, 쓰던 글은 보관 후 복원). 삭제는 메뉴에서 **모두에게서 삭제**(내 메시지, 관리자는 공개 방 전체) 또는 **나에게서 삭제**(남의 메시지도 가능, 내 화면에서만). 지운 메시지는 자리 표시 없이 사라지고 다른 사람 화면에도 실시간 반영
 - **방 목록 실시간 갱신** — 다른 사람이 방을 만들거나 지우면 새로고침 없이 반영, 보던 방이 삭제되면 바로 닫힘
 - **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
 - **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
@@ -31,7 +31,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 | Backend | Java 21, Spring Boot 4, Spring Data JPA, Spring Security, Spring WebSocket(STOMP) |
 | Database | MySQL 8 (테스트: H2) |
 | Frontend | HTML, CSS, JavaScript (Vanilla), Thymeleaf(로그인/가입 화면), STOMP.js |
-| Build | Gradle |
+| Build / 배포 | Gradle, Docker (멀티 스테이지 이미지), Docker Compose (앱 + MySQL), GitHub Actions |
 
 ## 프로젝트 구조
 
@@ -50,6 +50,7 @@ src/main/java/io/github/jihu1130/flowchat
    ├─ config     SecurityConfig, WebSocketConfig(+STOMP 권한 검사), WebMvcConfig
    └─ exception  REST API 공통 예외 처리
 
+Dockerfile, docker-compose.yml, .env.example   Docker 실행 설정
 uploads/         업로드 저장 폴더 (profile: 프로필 사진, chat: 채팅 첨부 — 실행 시 자동 생성, git 제외)
 
 src/main/resources
@@ -60,11 +61,29 @@ src/main/resources
 
 ## 실행 방법
 
-### 1. 준비물
+### Docker로 바로 실행 (JDK·MySQL 설치 없이)
+
+[Docker Desktop](https://www.docker.com/products/docker-desktop/)만 있으면 앱과 MySQL을 한 번에 띄웁니다.
+
+```bash
+cp .env.example .env      # Windows PowerShell: Copy-Item .env.example .env
+# .env 를 열어 비밀번호 3개(MYSQL_ROOT_PASSWORD, DB_PASSWORD, ADMIN_PASSWORD)를 바꾸기
+docker compose up -d --build
+```
+
+- http://localhost:8888 접속 → 관리자는 `admin` / `.env`의 `ADMIN_PASSWORD`
+- 로그 보기 `docker compose logs -f app`, 끄기 `docker compose down`
+- DB와 업로드 파일은 Docker 볼륨(`db-data`, `uploads`)에 남습니다. 모두 지우려면 `docker compose down -v`
+- `.env`는 git에 올라가지 않습니다. 비밀번호는 이미지에 들어가지 않고 실행할 때 환경 변수로 전달됩니다
+- 관리자 비밀번호는 계정이 처음 만들어질 때만 적용됩니다
+
+### 직접 실행 (개발용)
+
+#### 1. 준비물
 - JDK 21 이상
 - MySQL 8 (localhost:3306)
 
-### 2. 비밀 설정 파일 만들기
+#### 2. 비밀 설정 파일 만들기
 DB 비밀번호는 git에 올라가지 않는 별도 파일에 둡니다.
 
 ```bash
@@ -86,7 +105,7 @@ app:
 
 > `flowchat` 데이터베이스는 처음 실행할 때 자동으로 생성됩니다.
 
-### 3. 실행
+#### 3. 실행
 
 ```bash
 ./gradlew bootRun        # Windows: gradlew.bat bootRun
@@ -94,7 +113,7 @@ app:
 
 브라우저에서 http://localhost:8888 접속 → 회원가입 → 로그인 → 공개 채팅방 만들기, 또는 친구 탭에서 친구 추가 후 1:1 채팅
 
-### 개발용 옵션
+#### 개발용 옵션
 - `application-secret.yaml`에 `app.security.skip-login: true` → 로그인 화면 없이 접속 (로컬 전용)
 - `http://localhost:8888/?mock` → 서버 API 없이 가짜 데이터로 채팅 화면만 확인
 
@@ -106,7 +125,7 @@ app:
 
 - 서비스 테스트(회원/프로필/친구/채팅방/1:1 방/메시지/읽음/접속자)와 MockMvc 기반 API·보안 테스트, STOMP 권한 검사 테스트
 - H2 메모리 DB를 사용하므로 MySQL 없이 실행 가능
-- `main` 브랜치에 푸시하거나 PR을 올리면 GitHub Actions에서 자동 실행
+- `main` 브랜치에 푸시하거나 PR을 올리면 GitHub Actions에서 자동 실행: 테스트 → Docker 이미지 빌드 후 MySQL과 함께 띄워 관리자 로그인까지 확인
 
 ## API
 
@@ -130,7 +149,8 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | POST | `/api/rooms/direct` | 친구와 1:1 방 열기 |
 | DELETE | `/api/rooms/{roomId}` | 채팅방 삭제 (공개 방: 방장, 1:1 방: 참여자) |
 | GET | `/api/rooms/{roomId}/messages?before=&size=` | 메시지 조회 (페이징) |
-| PATCH / DELETE | `/api/rooms/{roomId}/messages/{messageId}` | 내 메시지 수정 / 삭제 |
+| PATCH / DELETE | `/api/rooms/{roomId}/messages/{messageId}` | 내 메시지 수정 / 모두에게서 삭제 |
+| DELETE | `/api/rooms/{roomId}/messages/{messageId}/for-me` | 나에게서 삭제 (남의 메시지도 가능) |
 | POST | `/api/rooms/{roomId}/messages/attachments` | 사진·파일 보내기 (multipart `file`, 선택 `content`) |
 | GET | `/api/rooms/{roomId}/messages/{messageId}/attachment` | 첨부 열기/내려받기 (`?download=true`) |
 | PUT | `/api/rooms/{roomId}/read` | 읽음 처리 |

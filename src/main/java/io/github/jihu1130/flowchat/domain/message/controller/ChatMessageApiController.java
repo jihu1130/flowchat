@@ -51,8 +51,9 @@ public class ChatMessageApiController {
                                       @RequestParam(name = "before", required = false) Long before,
                                       @RequestParam(name = "size", defaultValue = "" + ChatMessageService.DEFAULT_PAGE_SIZE) int size,
                                       @AuthenticationPrincipal UserDetails user) {
-        roomAccessService.requireAccess(roomId, user == null ? null : user.getUsername());
-        return chatMessageService.findByRoom(roomId, before, size);
+        String username = user == null ? null : user.getUsername();
+        roomAccessService.requireAccess(roomId, username);
+        return chatMessageService.findByRoom(roomId, before, size, username);
     }
 
     /**
@@ -111,7 +112,7 @@ public class ChatMessageApiController {
         return updated;
     }
 
-    /** 메시지 삭제 (내 메시지, 관리자는 공개 방의 모든 메시지) → 방에 있는 사람들에게 MESSAGE_DELETED ("삭제된 메시지입니다"로 표시) */
+    /** 모두에게서 삭제 (내 메시지, 관리자는 공개 방의 모든 메시지) → 방에 있는 사람들에게 MESSAGE_DELETED (화면에서 사라짐) */
     @DeleteMapping("/{messageId}")
     public MessageResponse delete(@PathVariable("roomId") Long roomId, @PathVariable("messageId") Long messageId,
                                   @AuthenticationPrincipal UserDetails user) {
@@ -120,6 +121,19 @@ public class ChatMessageApiController {
         MessageResponse deleted = chatMessageService.delete(username, roomId, messageId);
         messagingTemplate.convertAndSend("/topic/rooms/" + roomId, MessageChangedEvent.deleted(deleted));
         return deleted;
+    }
+
+    /**
+     * 나에게서 삭제: 내 화면에서만 숨김 (남의 메시지도 가능). 다른 사람에게 알리지 않음 → 204.
+     * 숨긴 메시지는 다음부터 목록·안 읽은 수에서 빠짐
+     */
+    @DeleteMapping("/{messageId}/for-me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hideForMe(@PathVariable("roomId") Long roomId, @PathVariable("messageId") Long messageId,
+                          @AuthenticationPrincipal UserDetails user) {
+        String username = requireLogin(user);
+        roomAccessService.requireAccess(roomId, username);
+        chatMessageService.hideForMe(username, roomId, messageId);
     }
 
     private String requireLogin(UserDetails user) {

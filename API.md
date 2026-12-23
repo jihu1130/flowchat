@@ -126,8 +126,12 @@
 ### 메시지 수정 / 삭제 (내가 보낸 메시지만, 관리자는 공개 방 메시지 삭제 가능)
 - `PATCH /api/rooms/{roomId}/messages/{messageId}` 요청: `{ "content": "고친 내용" }` → 바뀐 메시지
   - 1~1000자, 앞뒤 공백 제거. 삭제된 메시지는 수정 불가 (400)
-- `DELETE /api/rooms/{roomId}/messages/{messageId}` → 삭제된 메시지 (`deleted: true`, `content: ""`)
-  - 메시지 자리는 남고 내용만 지움 (서버에도 원래 내용을 남기지 않음). 안 읽은 수에서 빠짐
+- **모두에게서 삭제** `DELETE /api/rooms/{roomId}/messages/{messageId}` → 삭제된 메시지 (`deleted: true`, `content: ""`)
+  - 내 메시지만 (관리자는 공개 방의 모든 메시지). 서버에도 원래 내용을 남기지 않음
+  - 삭제된 메시지는 목록에서 **아예 빠짐** ("삭제된 메시지입니다" 같은 자리 표시 없음). 안 읽은 수에서도 빠짐
+- **나에게서 삭제** `DELETE /api/rooms/{roomId}/messages/{messageId}/for-me` → `204`
+  - 남이 보낸 메시지도 가능. 내 화면에서만 숨기고 다른 사람에게는 그대로 보임 (알림 없음)
+  - 숨긴 메시지는 내 메시지 목록·안 읽은 수에서 빠짐. 볼 수 없는 1:1 방이면 404
 - 남의 메시지면 403 (관리자는 공개 방의 남의 메시지도 **삭제**만 가능), 없는 메시지·다른 방의 메시지·볼 수 없는 1:1 방이면 404
 - 성공하면 그 방의 `/topic/rooms/{roomId}` 구독자에게 `MESSAGE_UPDATED` / `MESSAGE_DELETED` 알림
 
@@ -183,7 +187,7 @@
 - 방 메시지 경로(`/topic/rooms/{roomId}`): 새 메시지는 메시지 객체 그대로(`type` 없음), 수정/삭제는 `type`이 붙은 알림
   ```json
   { "type": "MESSAGE_UPDATED", "message": { ...바뀐 메시지... } }
-  { "type": "MESSAGE_DELETED", "message": { ..."deleted": true, "content": ""... } }
+  { "type": "MESSAGE_DELETED", "message": { ..."deleted": true, "content": ""... } }   ← 화면에서 그 메시지를 빼면 됨
   ```
 - 방 목록 알림 (`/topic/rooms`, `/user/queue/rooms` 공통)
   ```json

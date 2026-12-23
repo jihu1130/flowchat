@@ -78,6 +78,8 @@
     /** 내 메시지 수정 / 삭제 → 바뀐 메시지 */
     editMessage: (roomId, messageId, content) => request('PATCH', `/api/rooms/${roomId}/messages/${messageId}`, { content }),
     deleteMessage: (roomId, messageId) => request('DELETE', `/api/rooms/${roomId}/messages/${messageId}`),
+    /** 나에게서 삭제 (내 화면에서만 숨김, 남의 메시지도 가능) */
+    hideMessage: (roomId, messageId) => request('DELETE', `/api/rooms/${roomId}/messages/${messageId}/for-me`),
     /** 사진·파일 보내기 (10MB 이하). 저장된 메시지 반환 (방 구독자에게도 실시간 전달됨) */
     async sendAttachment(roomId, file, content) {
       const form = new FormData();
@@ -276,6 +278,10 @@
       db.messages.push(saved);
       (listeners[roomId] || []).forEach((cb) => cb(saved));
       return delay(saved);
+    },
+    hideMessage: (roomId, messageId) => {
+      db.messages = db.messages.filter((m) => !(m.roomId === roomId && m.id === messageId));
+      return delay(null);
     },
     deleteMessage: (roomId, messageId) => mockChangeMessage(roomId, messageId, (m) => {
       m.deleted = true;

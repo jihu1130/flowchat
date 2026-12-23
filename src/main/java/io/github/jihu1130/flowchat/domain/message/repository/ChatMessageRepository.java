@@ -25,24 +25,30 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     /**
      * 방의 최신 메시지 N개 (최신순). 개수는 Pageable로 지정.
-     * id는 저장 순서대로 증가하므로 id 순서 = 보낸 순서
+     * id는 저장 순서대로 증가하므로 id 순서 = 보낸 순서.
+     * 화면에 보일 메시지만: 모두에게서 삭제된 메시지, viewer가 "나에게서 삭제"한 메시지는 빠짐
      */
     @Query("""
             select m from ChatMessage m
             join fetch m.sender
             where m.room.id = :roomId
+              and m.deleted = false
+              and not exists (select 1 from HiddenMessage h where h.message = m and h.member.id = :viewerId)
             order by m.id desc
             """)
-    List<ChatMessage> findLatest(@Param("roomId") Long roomId, Pageable pageable);
+    List<ChatMessage> findLatest(@Param("roomId") Long roomId, @Param("viewerId") Long viewerId, Pageable pageable);
 
-    /** beforeId보다 오래된 메시지 N개 (최신순) — 위로 스크롤할 때 이전 메시지 불러오기 */
+    /** beforeId보다 오래된 메시지 N개 (최신순) — 위로 스크롤할 때 이전 메시지 불러오기 (보일 메시지만) */
     @Query("""
             select m from ChatMessage m
             join fetch m.sender
             where m.room.id = :roomId and m.id < :beforeId
+              and m.deleted = false
+              and not exists (select 1 from HiddenMessage h where h.message = m and h.member.id = :viewerId)
             order by m.id desc
             """)
-    List<ChatMessage> findBefore(@Param("roomId") Long roomId, @Param("beforeId") Long beforeId, Pageable pageable);
+    List<ChatMessage> findBefore(@Param("roomId") Long roomId, @Param("beforeId") Long beforeId,
+                                 @Param("viewerId") Long viewerId, Pageable pageable);
 
     /** 방의 첨부 파일 저장 이름들 (방 삭제 시 디스크 파일도 지우기 위해) */
     @Query("select m.attachment.storedName from ChatMessage m where m.room.id = :roomId and m.attachment.storedName is not null")

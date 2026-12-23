@@ -6,7 +6,9 @@ import io.github.jihu1130.flowchat.domain.message.dto.ChatSendRequest;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageResponse;
 import io.github.jihu1130.flowchat.domain.message.entity.Attachment;
 import io.github.jihu1130.flowchat.domain.message.entity.ChatMessage;
+import io.github.jihu1130.flowchat.domain.message.entity.HiddenMessage;
 import io.github.jihu1130.flowchat.domain.message.repository.ChatMessageRepository;
+import io.github.jihu1130.flowchat.domain.message.repository.HiddenMessageRepository;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
 import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
 import lombok.RequiredArgsConstructor;
@@ -33,21 +35,27 @@ public class ChatMessageService {
     private final ChatRoomRepository chatRoomRepository;
     private final MemberRepository memberRepository;
     private final AttachmentStorage attachmentStorage;
+    private final HiddenMessageRepository hiddenMessageRepository;
 
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 100;
 
-    /** 방의 최신 메시지 DEFAULT_PAGE_SIZE개 (오래된 순) */
+    /** 방의 최신 메시지 DEFAULT_PAGE_SIZE개 (오래된 순, 로그인 정보 없이 보는 경우) */
     public List<MessageResponse> findByRoom(Long roomId) {
-        return findByRoom(roomId, null, DEFAULT_PAGE_SIZE);
+        return findByRoom(roomId, null, DEFAULT_PAGE_SIZE, null);
+    }
+
+    public List<MessageResponse> findByRoom(Long roomId, Long beforeId, int size) {
+        return findByRoom(roomId, beforeId, size, null);
     }
 
     /**
      * 방의 메시지 한 페이지 (화면에 바로 쓰도록 오래된 순으로 반환).
      * @param beforeId null이면 최신 메시지부터, 값이 있으면 그 id보다 오래된 메시지
      * @param size     가져올 개수 (1 ~ MAX_PAGE_SIZE)
+     * @param viewerUsername 보는 사람 — 이 사람이 "나에게서 삭제"한 메시지는 빠짐 (null이면 삭제된 메시지만 빠짐)
      */
-    public List<MessageResponse> findByRoom(Long roomId, Long beforeId, int size) {
+    public List<MessageResponse> findByRoom(Long roomId, Long beforeId, int size, String viewerUsername) {
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("size는 1~" + MAX_PAGE_SIZE + " 사이여야 합니다");
         }
@@ -55,10 +63,12 @@ public class ChatMessageService {
             throw new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId);
         }
 
+        Long viewerId = viewerUsername == null ? null
+                : memberRepository.findByUsername(viewerUsername).map(Member::getId).orElse(null);
         Pageable limit = PageRequest.of(0, size);
         List<ChatMessage> page = new ArrayList<>((beforeId == null)
-                ? chatMessageRepository.findLatest(roomId, limit)
-                : chatMessageRepository.findBefore(roomId, beforeId, limit));
+                ? chatMessageRepository.findLatest(roomId, viewerId, limit)
+                : chatMessageRepository.findBefore(roomId, beforeId, viewerId, limit));
 
         // DB에서는 최신순으로 N개를 잘라 오고, 화면 표시용으로 오래된 순으로 뒤집음
         Collections.reverse(page);
@@ -129,7 +139,8 @@ public class ChatMessageService {
     }
 
     /**
-     * 메시지 삭제: 내 메시지, 또는 관리자는 공개 방의 모든 메시지 (이미 삭제된 메시지면 그대로 반환).
+     * 모두에게서 삭제: 내 메시지, 또는 관리자는 공개 방의 모든 메시지 (이미 삭제된 메시지면 그대로 반환).
+     * 삭제된 메시지는 목록에서 빠져 누구에게도 보이지 않음.
      * 방에 들어갈 수 있는지는 컨트롤러에서 먼저 확인하므로 관리자도 남의 1:1 방 메시지는 지울 수 없음
      */
     @Transactional
@@ -142,6 +153,20 @@ public class ChatMessageService {
             }
         }
         return MessageResponse.from(message);
+    }
+
+    /**
+     * 나에게서 삭제: 내 화면에서만 숨김 (남이 보낸 메시지도 가능, 다른 사람에게는 그대로 보임).
+     * 방 접근 권한은 컨트롤러에서 먼저 확인. 이미 숨긴 메시지면 그대로 성공.
+     */
+    @Transactional
+    public void hideForMe(String username, Long roomId, Long messageId) {
+        Member me = memberRepository.findByUsername(username)
+                .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
+        ChatMessage message = findInRoom(roomId, messageId);
+        if (!hiddenMessageRepository.existsByMemberIdAndMessageId(me.getId(), message.getId())) {
+            hiddenMessageRepository.save(new HiddenMessage(me, message));
+        }
     }
 
     private ChatMessage findDeletable(String username, Long roomId, Long messageId) {

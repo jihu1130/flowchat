@@ -4,6 +4,7 @@ import io.github.jihu1130.flowchat.domain.friend.service.FriendService;
 import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.message.repository.ChatMessageRepository;
+import io.github.jihu1130.flowchat.domain.message.repository.HiddenMessageRepository;
 import io.github.jihu1130.flowchat.domain.message.service.AttachmentStorage;
 import io.github.jihu1130.flowchat.domain.read.repository.RoomReadStatusRepository;
 import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
@@ -36,6 +37,7 @@ public class ChatRoomService {
     private final ChatRoomRepository chatRoomRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final AttachmentStorage attachmentStorage;
+    private final HiddenMessageRepository hiddenMessageRepository;
     private final MemberRepository memberRepository;
     private final RoomReadStatusRepository readStatusRepository;
     private final ReadStatusService readStatusService;
@@ -117,6 +119,7 @@ public class ChatRoomService {
 
         // 메시지/읽음 기록이 방을 참조(외래키)하므로 먼저 지워야 함
         attachmentStorage.deleteAfterCommit(chatMessageRepository.findAttachmentNamesByRoomId(roomId));
+        hiddenMessageRepository.deleteAllByRoomId(roomId); // 메시지를 참조하므로 메시지보다 먼저
         chatMessageRepository.deleteAllByRoomId(roomId);
         readStatusRepository.deleteAllByRoomId(roomId);
         chatRoomRepository.deleteById(roomId);

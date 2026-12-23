@@ -73,17 +73,73 @@ class MessageEditDeleteTest {
     }
 
     @Test
-    @DisplayName("삭제: deleted=true, 내용은 응답에서도 DB에서도 지워진다. 메시지 자리는 남는다")
-    void delete_wipesContent() {
+    @DisplayName("모두에게서 삭제: 내용은 DB에서도 지워지고, 목록에서 아예 빠져 누구에게도 안 보인다")
+    void delete_wipesContentAndDisappears() {
         MessageResponse m = send("alice", roomId, "비밀번호는 1234");
+        send("alice", roomId, "남는 메시지");
 
         MessageResponse deleted = chatMessageService.delete("alice", roomId, m.id());
 
         assertThat(deleted.deleted()).isTrue();
         assertThat(deleted.content()).isEmpty();
         assertThat(chatMessageRepository.findById(m.id()).orElseThrow().getContent()).isEmpty();
-        assertThat(chatMessageService.findByRoom(roomId)).hasSize(1).first()
-                .satisfies(r -> assertThat(r.deleted()).isTrue());
+        assertThat(chatMessageService.findByRoom(roomId, null, 50, "alice"))
+                .extracting(MessageResponse::content).containsExactly("남는 메시지");
+        assertThat(chatMessageService.findByRoom(roomId, null, 50, "bob"))
+                .extracting(MessageResponse::content).containsExactly("남는 메시지");
+    }
+
+    // ---------- 나에게서 삭제 ----------
+
+    @Test
+    @DisplayName("나에게서 삭제: 남의 메시지도 숨길 수 있고, 내 화면에서만 사라진다")
+    void hideForMe_onlyForMe() {
+        MessageResponse fromAlice = send("alice", roomId, "앨리스가 보냄");
+        MessageResponse fromBob = send("bob", roomId, "밥이 보냄");
+
+        chatMessageService.hideForMe("bob", roomId, fromAlice.id()); // 남의 메시지
+        chatMessageService.hideForMe("bob", roomId, fromBob.id());   // 내 메시지
+        chatMessageService.hideForMe("bob", roomId, fromBob.id());   // 두 번 숨겨도 그대로 성공
+
+        assertThat(chatMessageService.findByRoom(roomId, null, 50, "bob")).isEmpty();
+        assertThat(chatMessageService.findByRoom(roomId, null, 50, "alice"))
+                .extracting(MessageResponse::content).containsExactly("앨리스가 보냄", "밥이 보냄");
+        assertThat(chatMessageRepository.findById(fromAlice.id()).orElseThrow().isDeleted()).isFalse();
+    }
+
+    @Test
+    @DisplayName("나에게서 삭제한 메시지는 내 안 읽은 수에서 빠지고, 페이지를 넘겨도 나오지 않는다")
+    void hideForMe_unreadAndPaging() {
+        MessageResponse m1 = send("alice", roomId, "1");
+        MessageResponse m2 = send("alice", roomId, "2");
+        send("alice", roomId, "3");
+        assertThat(readStatusService.unreadCounts("bob")).containsEntry(roomId, 3L);
+
+        chatMessageService.hideForMe("bob", roomId, m2.id());
+
+        assertThat(readStatusService.unreadCounts("bob")).containsEntry(roomId, 2L);
+        assertThat(readStatusService.unreadCounts("carol")).containsEntry(roomId, 3L);
+        // 최신 1개 → 그 이전 1개: 숨긴 2는 건너뛰고 1이 나옴
+        var latest = chatMessageService.findByRoom(roomId, null, 1, "bob");
+        assertThat(chatMessageService.findByRoom(roomId, latest.get(0).id(), 1, "bob"))
+                .extracting(MessageResponse::id).containsExactly(m1.id());
+    }
+
+    @Test
+    @DisplayName("API: 나에게서 삭제 204, 남의 1:1 방 메시지는 404, 방을 지우면 숨김 기록도 같이 지워진다")
+    void hideForMe_api() throws Exception {
+        MessageResponse m = send("alice", roomId, "공개 방 메시지");
+        mvc.perform(delete("/api/rooms/" + roomId + "/messages/" + m.id() + "/for-me").with(user("bob")))
+                .andExpect(status().isNoContent());
+
+        friendService.sendRequest("alice", "bob");
+        friendService.accept("bob", friendService.requests("bob").received().get(0).requestId());
+        Long directId = chatRoomService.openDirect("alice", memberService.getMe("bob").id()).forMe().id();
+        MessageResponse secret = send("alice", directId, "비밀");
+        mvc.perform(delete("/api/rooms/" + directId + "/messages/" + secret.id() + "/for-me").with(user("carol")))
+                .andExpect(status().isNotFound());
+
+        chatRoomService.delete(roomId, "alice"); // 숨김 기록이 메시지를 참조해도 방 삭제가 실패하지 않음
     }
 
     @Test

@@ -16,7 +16,8 @@
     roomAvatar: $('room-avatar'), roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
     status: $('conn-status'), back: $('back'),
     messages: $('messages'), msgForm: $('message-form'), msgInput: $('message-input'),
-    attachBtn: $('attach-btn'), attachInput: $('attach-input'),
+    attachBtn: $('attach-btn'), attachInput: $('attach-input'), sendBtn: $('send-btn'),
+    editBanner: $('edit-banner'), editPreview: $('edit-preview'), editCancel: $('edit-cancel'),
     typingIndicator: $('typing-indicator'),
     toast: $('toast'),
     membersBtn: $('members-btn'), membersCount: $('members-count'), membersList: $('members-list'),
@@ -43,6 +44,7 @@
     presenceVersion: -1, // 마지막으로 반영한 접속자 정보 버전
     unsubscribePresence: null,
     unsubscribeTyping: null,
+    editing: null,       // 입력창에서 수정 중인 메시지 { id, roomId, original, draft }
     typers: new Map(),   // 입력 중인 다른 사람 memberId → { nickname, timer }
     typingSentAt: 0,     // 내가 마지막으로 "입력 중"을 보낸 시각 (0 = 안 보내는 중)
     friends: [],
@@ -501,6 +503,7 @@
   }
 
   function closeRoom() {
+    finishEdit();
     state.unsubscribe?.();
     state.unsubscribe = null;
     resetMembers();
@@ -694,24 +697,17 @@
     if (m.editedAt && !m.deleted) time.title = `수정: ${fmtDate(m.editedAt)} ${fmtTime(m.editedAt)}`;
     row.append(bubble, time);
 
-    if (isMine(m) && !m.deleted && state.me) {
+    if (state.me && !m.deleted) {
       const actions = document.createElement('span');
       actions.className = 'msg-actions';
-      const del = button('삭제', 'msg-action danger', () => deleteMessage(m));
-      del.setAttribute('aria-label', '메시지 삭제');
-      if (!m.attachment) { // 파일 메시지는 수정 불가
+      if (isMine(m) && !m.attachment) { // 파일 메시지는 수정 불가
         const edit = button('수정', 'msg-action', () => startEdit(m));
         edit.setAttribute('aria-label', '메시지 수정');
         actions.append(edit);
       }
-      actions.append(del);
-      row.append(actions);
-    } else if (isAdmin() && !m.deleted && state.currentRoom && !isDirect(state.currentRoom)) {
-      // 관리자: 공개 방의 다른 사람 메시지도 삭제 가능
-      const actions = document.createElement('span');
-      actions.className = 'msg-actions';
-      const del = button('삭제', 'msg-action danger', () => deleteMessage(m));
-      del.setAttribute('aria-label', '메시지 삭제 (관리자)');
+      const del = button('삭제', 'msg-action danger', (e) => openDeleteMenu(m, e.currentTarget));
+      del.setAttribute('aria-label', '메시지 삭제');
+      del.setAttribute('aria-haspopup', 'menu');
       actions.append(del);
       row.append(actions);
     }
@@ -726,51 +722,140 @@
     if (i < 0) return; // 화면에 없는(아직 안 불러온) 메시지
     state.messages[i] = m;
     const el = messageEl(m.id);
-    el?.querySelector('.row, .edit-box')?.replaceWith(buildRow(m));
+    el?.querySelector('.row')?.replaceWith(buildRow(m));
   }
 
   /** 말풍선 자리에서 바로 수정 (Enter 저장, Shift+Enter 줄바꿈, Esc 취소) */
+  // ---------- 메시지 수정 (인스타 DM처럼 아래 입력창에서) ----------
+  /** 수정 시작: 입력창에 원래 내용을 넣고, 쓰던 글은 보관 → 끝나면 되돌려 줌 */
   function startEdit(m) {
-    const el = messageEl(m.id);
-    const row = el?.querySelector('.row');
-    if (!row) return;
-    const box = document.createElement('div');
-    box.className = 'edit-box';
-    const input = document.createElement('textarea');
-    input.value = m.content;
-    input.maxLength = 1000;
-    input.rows = Math.min(6, m.content.split('\n').length + 1);
-    const cancel = () => box.replaceWith(buildRow(state.messages.find((x) => x.id === m.id) || m));
-    const save = async () => {
-      const content = input.value.trim();
-      if (!content) { showToast('빈 메시지로는 수정할 수 없어요'); return; }
-      if (content === m.content) { cancel(); return; }
-      try {
-        applyMessageChange(await api.editMessage(m.roomId, m.id, content));
-      } catch (err) {
-        showToast(err.message || '메시지를 수정하지 못했어요');
-      }
-    };
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); }
-      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-    });
-    const btns = document.createElement('div');
-    btns.className = 'edit-buttons';
-    btns.append(button('취소', 'btn-sm ghost', cancel), button('저장', 'btn-sm primary', save));
-    box.append(input, btns);
-    row.replaceWith(box);
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    if (state.editing) finishEdit();
+    state.editing = { id: m.id, roomId: m.roomId, original: m.content, draft: els.msgInput.value };
+    stopMyTyping();
+    els.msgInput.value = m.content;
+    autoResize();
+    els.editPreview.textContent = m.content.replace(/\s+/g, ' ');
+    els.editBanner.hidden = false;
+    els.msgForm.classList.add('editing');
+    els.sendBtn.textContent = '수정';
+    els.attachBtn.disabled = true; // 수정 중에는 파일 보내기 불가
+    els.msgInput.placeholder = '수정할 내용 (Enter 저장, Esc 취소)';
+    messageEl(m.id)?.classList.add('editing');
+    els.msgInput.focus();
+    els.msgInput.setSelectionRange(els.msgInput.value.length, els.msgInput.value.length);
   }
 
-  async function deleteMessage(m) {
-    if (!confirm('이 메시지를 삭제할까요?\n모든 사람에게 "삭제된 메시지입니다"로 보여요.')) return;
+  /** 수정 끝 (저장·취소 공통): 입력창을 수정 전 쓰던 글로 되돌림 */
+  function finishEdit() {
+    const e = state.editing;
+    if (!e) return;
+    state.editing = null;
+    messageEl(e.id)?.classList.remove('editing');
+    els.editBanner.hidden = true;
+    els.msgForm.classList.remove('editing');
+    els.sendBtn.textContent = '전송';
+    if (!uploading) els.attachBtn.disabled = false;
+    els.msgInput.placeholder = '메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)';
+    els.msgInput.value = e.draft;
+    autoResize();
+  }
+
+  async function saveEdit() {
+    const e = state.editing;
+    const content = els.msgInput.value.trim();
+    if (!content) { showToast('빈 메시지로는 수정할 수 없어요'); return; }
+    if (content === e.original) { finishEdit(); return; }
+    els.sendBtn.disabled = true;
     try {
-      applyMessageChange(await api.deleteMessage(m.roomId, m.id));
+      const updated = await api.editMessage(e.roomId, e.id, content);
+      finishEdit();
+      applyMessageChange(updated);
+    } catch (err) {
+      showToast(err.message || '메시지를 수정하지 못했어요');
+    } finally {
+      els.sendBtn.disabled = false;
+    }
+  }
+
+  /** ↑ 키(입력창이 비어 있을 때): 내가 마지막으로 보낸 글 메시지 수정 */
+  function editLastMine() {
+    const last = [...state.messages].reverse().find((m) => isMine(m) && !m.deleted && !m.attachment);
+    if (last && state.me) startEdit(last);
+  }
+
+  els.editCancel.addEventListener('click', () => { finishEdit(); els.msgInput.focus(); });
+
+  // ---------- 메시지 삭제 ----------
+  /** 모두에게서 삭제할 수 있는지: 내 메시지, 또는 관리자는 공개 방의 메시지 */
+  const canDeleteForAll = (m) => isMine(m) || (isAdmin() && state.currentRoom && !isDirect(state.currentRoom));
+
+  let deleteMenu = null;
+  function closeDeleteMenu() {
+    deleteMenu?.remove();
+    deleteMenu = null;
+  }
+
+  /** 삭제 버튼 옆에 작은 메뉴: [모두에게서 삭제] [나에게서 삭제] [취소] */
+  function openDeleteMenu(m, anchor) {
+    closeDeleteMenu();
+    const menu = document.createElement('div');
+    menu.className = 'msg-menu';
+    menu.setAttribute('role', 'menu');
+    const item = (text, cls, onClick) => {
+      const b = button(text, `msg-menu-item ${cls}`, () => { closeDeleteMenu(); onClick(); });
+      b.setAttribute('role', 'menuitem');
+      return b;
+    };
+    if (canDeleteForAll(m)) {
+      menu.append(item(isMine(m) ? '모두에게서 삭제' : '모두에게서 삭제 (관리자)', 'danger', () => deleteForAll(m)));
+    }
+    menu.append(item('나에게서 삭제', '', () => hideForMe(m)), item('취소', 'muted', () => {}));
+    document.body.append(menu);
+    deleteMenu = menu;
+
+    // 버튼 아래(공간이 없으면 위)에, 화면 밖으로 나가지 않게
+    const r = anchor.getBoundingClientRect();
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+    const top = r.bottom + 6 + h > window.innerHeight ? r.top - h - 6 : r.bottom + 6;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${Math.max(8, top)}px`;
+    menu.querySelector('button')?.focus();
+  }
+  document.addEventListener('click', (e) => { if (deleteMenu && !deleteMenu.contains(e.target)) closeDeleteMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && deleteMenu) closeDeleteMenu(); });
+  els.messages.addEventListener('scroll', closeDeleteMenu);
+  window.addEventListener('resize', closeDeleteMenu);
+
+  async function deleteForAll(m) {
+    if (!confirm('모든 사람의 화면에서 이 메시지를 지울까요?\n되돌릴 수 없어요.')) return;
+    try {
+      await api.deleteMessage(m.roomId, m.id);
+      removeMessage(m.id); // 다른 사람에게는 실시간 알림으로 사라짐
     } catch (err) {
       showToast(err.message || '메시지를 삭제하지 못했어요');
     }
+  }
+
+  async function hideForMe(m) {
+    try {
+      await api.hideMessage(m.roomId, m.id);
+      removeMessage(m.id);
+      showToast('내 화면에서 지웠어요 (다른 사람에게는 보여요)');
+    } catch (err) {
+      showToast(err.message || '메시지를 지우지 못했어요');
+    }
+  }
+
+  /** 메시지를 화면에서 완전히 빼기 (자리 표시 없음). 날짜/이름 묶음이 바뀔 수 있어 다시 그리되 보던 위치는 유지 */
+  function removeMessage(id) {
+    const i = state.messages.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    if (state.editing?.id === id) finishEdit();
+    state.messages.splice(i, 1);
+    const fromBottom = els.messages.scrollHeight - els.messages.scrollTop;
+    renderMessages();
+    els.messages.scrollTop = els.messages.scrollHeight - fromBottom;
   }
 
   const scrollToBottom = () => { els.messages.scrollTop = els.messages.scrollHeight; };
@@ -913,6 +998,7 @@
 
   async function openRoom(room) {
     if (!room) return;
+    if (state.editing && state.editing.roomId !== room.id) finishEdit();
     state.unsubscribe?.();
     resetMembers();
     state.currentRoom = room;
@@ -947,7 +1033,12 @@
       state.unsubscribeTyping = state.socket.subscribeTyping(room.id, applyTyping);
       state.unsubscribe = state.socket.subscribe(room.id, (m) => {
         // 수정/삭제 알림 (새 메시지에는 type이 없음)
-        if (m.type === 'MESSAGE_UPDATED' || m.type === 'MESSAGE_DELETED') {
+        if (m.type === 'MESSAGE_DELETED') {
+          if (state.editing?.id === m.message.id) showToast('수정하던 메시지가 삭제됐어요');
+          removeMessage(m.message.id);
+          return;
+        }
+        if (m.type === 'MESSAGE_UPDATED') {
           applyMessageChange(m.message);
           return;
         }
@@ -996,6 +1087,7 @@
   /** 내 입력창 변화 → 필요할 때만 서버에 알림 (키마다 보내지 않음) */
   function onComposerInput() {
     autoResize();
+    if (state.editing) return; // 수정은 "입력 중"으로 알리지 않음
     if (!state.currentRoom || !state.socket?.connected) return;
     if (!els.msgInput.value.trim()) { stopMyTyping(); return; }
     const now = Date.now();
@@ -1022,6 +1114,7 @@
   }
 
   function sendMessage() {
+    if (state.editing) { saveEdit(); return; }
     const content = els.msgInput.value.trim();
     if (!content || !state.currentRoom) return;
     if (!state.socket?.connected) { showToast('서버와 연결되지 않았어요'); return; }
@@ -1041,6 +1134,7 @@
   async function sendFiles(files) {
     const room = state.currentRoom;
     if (!room || !files.length) return;
+    if (state.editing) { showToast('수정을 마친 뒤에 파일을 보내 주세요'); return; }
     if (!state.me) { showToast('로그인해야 파일을 보낼 수 있어요'); return; }
     let caption = els.msgInput.value.trim();
     for (const file of files) {
@@ -1100,6 +1194,8 @@
   });
   els.msgInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); }
+    else if (e.key === 'Escape' && state.editing) { e.preventDefault(); finishEdit(); }
+    else if (e.key === 'ArrowUp' && !state.editing && !els.msgInput.value) { e.preventDefault(); editLastMine(); }
   });
   function autoResize() {
     els.msgInput.style.height = 'auto';
