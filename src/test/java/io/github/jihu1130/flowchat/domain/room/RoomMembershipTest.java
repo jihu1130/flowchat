@@ -5,6 +5,7 @@ import io.github.jihu1130.flowchat.domain.member.dto.SignupRequest;
 import io.github.jihu1130.flowchat.domain.member.service.MemberService;
 import io.github.jihu1130.flowchat.domain.message.dto.ChatSendRequest;
 import io.github.jihu1130.flowchat.domain.message.service.ChatMessageService;
+import io.github.jihu1130.flowchat.domain.presence.OnlineRegistry;
 import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
 import io.github.jihu1130.flowchat.domain.room.dto.PublicRoomResponse;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
@@ -48,6 +49,7 @@ class RoomMembershipTest {
     @Autowired MemberService memberService;
     @Autowired FriendService friendService;
     @Autowired ChatRoomRepository chatRoomRepository;
+    @Autowired OnlineRegistry onlineRegistry;
 
     Long bobId;
     Long carolId;
@@ -250,6 +252,28 @@ class RoomMembershipTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2));
         mvc.perform(get("/api/rooms/" + room + "/reads").with(user("carol")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("API: 방 참여자의 온라인/오프라인 — 온라인 먼저, 온라인 수와 전체 수")
+    void presence_api() throws Exception {
+        Long room = publicRoom("자유채팅");
+        chatRoomService.join(room, "bob");
+        chatRoomService.join(room, "carol");
+        onlineRegistry.connect("s-bob", "bob"); // bob만 앱을 열어 둔 상태
+
+        mvc.perform(get("/api/rooms/" + room + "/presence").with(user("alice")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.onlineCount").value(1))
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.members[0].username").value("bob"))
+                .andExpect(jsonPath("$.members[0].online").value(true))
+                .andExpect(jsonPath("$.members[1].online").value(false));
+        onlineRegistry.disconnect("s-bob");
+
+        Long priv = privateRoom("비공개");
+        mvc.perform(get("/api/rooms/" + priv + "/presence").with(user("carol")))
                 .andExpect(status().isNotFound());
     }
 }

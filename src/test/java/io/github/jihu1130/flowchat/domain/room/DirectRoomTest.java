@@ -140,7 +140,7 @@ class DirectRoomTest {
         Long msgId = chatMessageService.send("alice", new ChatSendRequest(dm, "안녕")).id();
 
         mvc.perform(get("/api/rooms/" + dm + "/messages").with(user("carol"))).andExpect(status().isNotFound());
-        mvc.perform(get("/api/rooms/" + dm + "/online").with(user("carol"))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/rooms/" + dm + "/presence").with(user("carol"))).andExpect(status().isNotFound());
         mvc.perform(put("/api/rooms/" + dm + "/read").with(user("carol"))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"messageId\":" + msgId + "}"))
                 .andExpect(status().isNotFound());

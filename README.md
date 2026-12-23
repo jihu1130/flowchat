@@ -17,7 +17,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **메시지 수정·삭제** — 수정은 내 메시지만, 인스타 DM처럼 아래 입력창에서 (Enter 저장, Esc 취소, 빈 입력창에서 ↑ 키로 마지막 메시지 수정, 쓰던 글은 보관 후 복원). 삭제는 메뉴에서 **모두에게서 삭제**(내 메시지, 관리자는 공개 방 전체) 또는 **나에게서 삭제**(남의 메시지도 가능, 내 화면에서만). 지운 메시지는 자리 표시 없이 사라지고 다른 사람 화면에도 실시간 반영
 - **방 목록 실시간 갱신** — 초대·참여·나가기·삭제가 관계있는 사람의 목록에만 새로고침 없이 반영 (참여하지 않은 방의 활동은 알리지 않음), 보던 방이 삭제되면 바로 닫힘
 - **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
-- **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
+- **온라인 표시** — 방마다 참여자 중 온라인(앱을 열어 둔) 인원, 누르면 전체 인원과 온라인/오프라인 목록 (보고 있는 방과 무관, 여러 탭은 1명)
 - **관리자 페이지 (`/admin`)** — 관리자만 접속. 통계, 회원 목록(10명씩 페이지), 비슷한 아이디·닉네임 검색, 관리자 지정/해제, 계정 정지(즉시 로그아웃·로그인 차단). 공개 방은 참여 없이 열람·메시지 삭제·방 삭제 가능 (비공개 방과 남의 1:1 방은 관리자도 볼 수 없음)
 - **입력 중 표시** — 같은 방 사람이 입력하면 "OO님이 입력 중..." 표시 (저장하지 않음, 5초간 소식 없으면 사라짐)
 - **읽음 표시** — 1:1 방은 상대가 읽은 내 마지막 메시지 아래 "읽음", 단체방은 내 메시지마다 아직 안 읽은 사람 수 (실시간)
@@ -43,7 +43,7 @@ src/main/java/io/github/jihu1130/flowchat
 │  ├─ friend     친구 검색/요청/수락/삭제
 │  ├─ room       단체방(공개/비공개)·1:1 방, 참여자(RoomMember)·초대·나가기, 방 접근 권한(RoomAccessService)
 │  ├─ message    메시지 저장/조회(페이징), STOMP 메시지 처리
-│  ├─ presence   방 접속자 추적 (WebSocket 구독 이벤트)
+│  ├─ presence   온라인/오프라인 (WebSocket 연결/끊김)
 │  ├─ read       읽음 위치 저장, 안 읽은 메시지 수
 │  ├─ typing     입력 중 표시
 │  └─ admin      관리자 통계/회원 관리/정지 (세션 끊기)
@@ -124,7 +124,7 @@ app:
 ./gradlew test        # Windows: gradlew.bat test
 ```
 
-- 서비스 테스트(회원/프로필/친구/채팅방/1:1 방/메시지/읽음/접속자)와 MockMvc 기반 API·보안 테스트, STOMP 권한 검사 테스트
+- 서비스 테스트(회원/프로필/친구/채팅방/1:1 방/메시지/읽음/온라인)와 MockMvc 기반 API·보안 테스트, STOMP 권한 검사 테스트
 - H2 메모리 DB를 사용하므로 MySQL 없이 실행 가능
 - `main` 브랜치에 푸시하거나 PR을 올리면 GitHub Actions에서 자동 실행: 테스트 → Docker 이미지 빌드 후 MySQL과 함께 띄워 관리자 로그인까지 확인
 
@@ -160,10 +160,10 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | GET | `/api/rooms/{roomId}/messages/{messageId}/attachment` | 첨부 열기/내려받기 (`?download=true`) |
 | PUT | `/api/rooms/{roomId}/read` | 읽음 처리 |
 | GET | `/api/rooms/{roomId}/reads` | 참여자별 읽은 위치 (읽음 표시) |
-| GET | `/api/rooms/{roomId}/online` | 방 접속자 |
+| GET | `/api/rooms/{roomId}/presence` | 참여자 온라인/오프라인 |
 | STOMP SEND | `/app/chat.send` | 메시지 보내기 |
 | STOMP SUBSCRIBE | `/topic/rooms/{roomId}` | 방의 새 메시지 |
-| STOMP SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 (입장/퇴장) |
+| STOMP SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 참여자 온라인/오프라인 변경 |
 | STOMP SEND | `/app/chat.typing` | 입력 중 / 멈춤 알림 `{roomId, typing}` |
 | STOMP SUBSCRIBE | `/topic/rooms/{roomId}/typing` | 방에서 누가 입력 중인지 |
 | STOMP SUBSCRIBE | `/user/queue/rooms` | 나에게만: 내 목록의 방 생김/삭제/나감, 참여자 변경, 새 메시지 (참여한 방만) |

@@ -159,14 +159,17 @@
 - 남의 메시지면 403 (관리자는 공개 방의 남의 메시지도 **삭제**만 가능), 없는 메시지·다른 방의 메시지·볼 수 없는 1:1 방이면 404
 - 성공하면 그 방의 `/topic/rooms/{roomId}` 구독자에게 `MESSAGE_UPDATED` / `MESSAGE_DELETED` 알림
 
-### 방 접속자
-`GET /api/rooms/{roomId}/online`
+### 온라인 / 오프라인
+`GET /api/rooms/{roomId}/presence`
 ```json
-{ "roomId": 1, "version": 7, "members": [ { "id": 3, "nickname": "지후" } ], "event": null, "member": null }
+{ "roomId": 1, "onlineCount": 2, "total": 5,
+  "members": [ { "id": 3, "username": "jihu", "nickname": "지후", "profileImageUrl": null, "online": true }, ... ] }
 ```
-- 지금 그 방을 보고 있는(방 메시지를 구독 중인) 회원. 같은 사람이 탭 여러 개여도 1명, 닉네임 순
-- `version`은 방마다 변화가 있을 때 1씩 증가. 아래 presence 알림과 비교해 **더 큰 version만** 반영
-- 서버 메모리에 보관 (서버 재시작 시 비워지고 재접속하면 다시 채워짐)
+- **온라인 = 앱(채팅 화면)을 어디서든 열어 둔 상태** (WebSocket 연결). 이 방을 보고 있는지와는 무관
+- 같은 사람이 탭 여러 개여도 1명, 마지막 탭을 닫아야 오프라인
+- `members`: 방 참여자 전원 (온라인 먼저, 그다음 닉네임 순). 1:1 방은 두 사람
+- 참여자만 조회 가능 (비공개·1:1 방 바깥 사람은 404, 참여 안 한 공개 방은 403)
+- 서버 메모리에 보관 (서버 재시작 시 모두 오프라인, 다시 연결하면 온라인)
 
 ## 관리자 (ROLE_ADMIN만, 아니면 403)
 
@@ -193,7 +196,7 @@
 |---|---|---|
 | SEND | `/app/chat.send` | 메시지 보내기 `{ "roomId": 1, "content": "안녕" }` (1~1000자, 1:1 방은 참여자만) |
 | SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) + 수정/삭제 알림 — 1:1 방은 참여자만 구독 가능 |
-| SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) — 1:1 방은 참여자만 |
+| SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 이 방 참여자가 온라인/오프라인이 됨 `{ "type": "ONLINE", "roomId": 1, "memberId": 5 }` — 참여자만 |
 | SEND | `/app/chat.typing` | 입력 중 알림 `{"roomId":1,"typing":true}` — 입력하는 동안 3초마다, 멈추거나 전송하면 `typing:false` |
 | SUBSCRIBE | `/user/queue/account` | 나에게만: 정지/권한 변경으로 로그아웃됨 `{ "type": "SIGNED_OUT", "reason" }` |
 | SUBSCRIBE | `/topic/rooms/{roomId}/reads` | 누가 어디까지 읽었는지 `{ "roomId", "memberId", "lastReadMessageId" }` — 참여자만 |
@@ -227,12 +230,14 @@
 - 친구 알림 (`/user/queue/friends`): `{ "type": "...", "member": { ...상대 MemberSummary... } }`
   - `REQUEST_RECEIVED` 요청을 받음 / `REQUEST_ACCEPTED` 내 요청이 수락됨(또는 서로 요청)
   - `REQUEST_REJECTED` 내 요청이 거절됨 / `REQUEST_CANCELED` 받은 요청이 취소됨 / `FRIEND_REMOVED` 친구가 나를 삭제
-- 접속자 알림은 위 REST와 같은 형태에 `event`(`JOIN`/`LEAVE`)와 `member`(입장/퇴장한 회원)가 채워짐
+- 온라인 알림 (`/topic/rooms/{roomId}/presence`): `{ "type": "ONLINE" | "OFFLINE", "roomId", "memberId" }`
+  - 누군가 앱을 처음 열거나 마지막 탭을 닫을 때, 그 사람이 참여한 모든 방으로 보냄
+  - 방을 볼 때마다 "입장/퇴장"이 생기지 않음 (보는 방과 무관)
   ```json
   { "roomId": 1, "version": 8, "members": [ ... ], "event": "JOIN", "member": { "id": 5, "nickname": "민수" } }
   ```
 - `/topic/rooms/{roomId}` 를 구독하면 "입장", 구독 해제나 연결 끊김은 "퇴장"으로 집계
-- 내 입장으로 인한 알림도 놓치지 않도록 presence를 **먼저** 구독한 뒤 방 메시지를 구독
+- 방에 들어가면 presence를 구독한 뒤 `GET /presence`로 현재 상태를 받기 (그사이 온 알림은 memberId로 덮어쓰면 됨)
 
 ## 백엔드 없이 화면만 보기
 `http://localhost:8888/?mock` 처럼 주소 뒤에 `?mock`을 붙이면 서버 호출 없이 가짜 데이터로 동작합니다.

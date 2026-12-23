@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  *
  * 구독 권한은 SUBSCRIBE 할 때만 검사하므로(StompAuthorizationInterceptor), 이미 열어 둔 구독은 남아 있음.
  * → 나가기/내보내기 때 그 사람의 WebSocket 세션들을 기록해 두고,
- *   서버 → 클라이언트로 나가는 /topic/rooms/{id}(/presence, /typing) 프레임을 버림.
+ *   서버 → 클라이언트로 나가는 /topic/rooms/{id}(/presence, /typing, /reads) 프레임을 버림.
  * 다시 참여해서 SUBSCRIBE가 허용되면 기록을 지움. 연결이 끊기면 그 세션 기록도 지움.
  */
 @Component
