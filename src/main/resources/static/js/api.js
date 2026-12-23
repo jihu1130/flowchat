@@ -75,7 +75,10 @@
     kickMember: (roomId, memberId) => request('DELETE', `/api/rooms/${roomId}/members/${memberId}`),
     /** 친구와의 1:1 방 열기 (있으면 기존 방) */
     openDirect: (friendId) => request('POST', '/api/rooms/direct', { friendId }),
+    /** 단체방 삭제 (모두에게서, 방장·공개 방은 관리자도) */
     deleteRoom: (roomId) => request('DELETE', `/api/rooms/${roomId}`),
+    /** 목록 X: 내 목록에서만 숨기기 (1:1·단체방). 새 메시지가 오면 다시 보임 */
+    hideRoom: (roomId) => request('POST', `/api/rooms/${roomId}/hide`),
     /**
      * 메시지 한 페이지 (오래된 순). 셋 중 하나만: before(이 id보다 이전) / after(이 id보다 이후) / around(이 메시지 앞뒤).
      * 아무것도 없으면 최신 size개
@@ -283,6 +286,11 @@
         db.rooms.unshift(room);
       }
       return delay(room);
+    },
+    hideRoom: (roomId) => {
+      if (!db.rooms.some((r) => r.id === roomId)) return fail('채팅방을 찾을 수 없습니다', 404);
+      db.rooms = db.rooms.filter((r) => r.id !== roomId); // mock: 다시 나타나는 건 흉내 내지 않음
+      return delay(null);
     },
     deleteRoom: (roomId) => {
       const room = db.rooms.find((r) => r.id === roomId);

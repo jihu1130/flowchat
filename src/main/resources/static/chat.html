@@ -33,6 +33,11 @@
       <h3 class="section-title">친구 초대</h3>
       <ul id="room-invite-list" class="people-list"></ul>
       <button id="room-leave" class="btn ghost danger" type="button">방 나가기</button>
+      <!-- 방장만 (공개 방은 관리자도): 모든 참여자에게서 방 삭제 -->
+      <div id="room-delete-box" class="room-delete-box" hidden>
+        <button id="room-delete" class="btn danger-solid" type="button">방 삭제</button>
+        <p>모든 참여자에게서 방과 메시지가 사라지고 되돌릴 수 없어요.</p>
+      </div>
     </div>
   </div>
 

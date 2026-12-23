@@ -391,8 +391,8 @@
   const roomName = (room) => (isDirect(room) ? (room.partner?.nickname ?? '알 수 없음') : room.name);
   const isAdmin = () => state.me?.role === 'ADMIN';
   const isPublicRoom = (room) => !isDirect(room) && room.visibility === 'PUBLIC';
-  /** 목록의 삭제 버튼: 1:1 방은 참여자 누구나, 단체방은 방장 */
-  const canDelete = (room) => isDirect(room) || (myId() != null && room.ownerId === myId());
+  /** 방 정보 창의 "방 삭제"(모두에게서): 단체방 방장, 공개 방은 관리자도 */
+  const canDeleteRoom = (room) => !isDirect(room) && myId() != null && (room.ownerId === myId() || (isAdmin() && isPublicRoom(room)));
   const roomKindText = (room) => isDirect(room) ? '1:1 채팅'
     : `${isPublicRoom(room) ? '공개' : '비공개'} · ${room.memberCount ?? 1}명`;
   /** 공개/비공개 선 아이콘 (모양은 css의 .kind-icon) */
@@ -441,12 +441,11 @@
       li.classList.add('has-unread');
     }
 
-    if (canDelete(room)) {
-      const del = button('×', 'room-delete', () => deleteRoom(room));
-      del.title = isDirect(room) ? '1:1 채팅방 삭제' : '채팅방 삭제';
-      del.setAttribute('aria-label', `${roomName(room)} 삭제`);
-      li.append(del);
-    }
+    // X = 내 목록에서만 숨기기 (1:1 방·단체방 모두, 다른 사람에게는 변화 없음)
+    const hide = button('×', 'room-delete', (e) => { e.stopPropagation(); hideRoom(room); });
+    hide.title = '목록에서 숨기기 (새 메시지가 오면 다시 나타나요)';
+    hide.setAttribute('aria-label', `${roomName(room)} 목록에서 숨기기`);
+    li.append(hide);
 
     li.addEventListener('click', () => openRoom(room));
     return li;
@@ -476,18 +475,30 @@
     els.roomList.replaceChildren(...items);
   }
 
+  /** 목록 X: 내 목록에서만 숨기기. 참여는 그대로라 새 메시지가 오면 다시 보임 (지우는 게 아니라 확인 창 없이) */
+  async function hideRoom(room) {
+    try {
+      await api.hideRoom(room.id);
+      removeRoom(room.id);
+      showToast(`'${roomName(room)}' 대화를 목록에서 숨겼어요. 새 메시지가 오면 다시 나타나요`);
+    } catch (err) {
+      console.error(err);
+      showToast(err.message || '목록에서 숨기지 못했어요');
+    }
+  }
+
+  /** 방 정보 창의 "방 삭제": 모든 참여자에게서 방과 메시지를 지움 (방장, 공개 방은 관리자도) */
   async function deleteRoom(room) {
-    const msg = isDirect(room)
-      ? `${roomName(room)}님과의 1:1 채팅방을 삭제할까요?\n두 사람 모두에게서 대화 내용이 삭제되며 되돌릴 수 없어요.`
-      : `'${room.name}' 채팅방을 삭제할까요?\n모든 참여자에게서 방과 메시지가 삭제되며 되돌릴 수 없어요.\n(나만 빠지려면 방 안의 참여자 버튼 → 방 나가기)`;
+    const msg = `'${room.name}' 방을 삭제할까요?\n모든 참여자에게서 방과 메시지가 사라지고 되돌릴 수 없어요.\n나만 빠지려면 '방 나가기', 목록에서만 치우려면 목록의 X를 쓰세요.`;
     if (!confirm(msg)) return;
     try {
       await api.deleteRoom(room.id);
+      closeRoomModal();
       removeRoom(room.id);
-      showToast('채팅방을 삭제했어요');
+      showToast('방을 삭제했어요');
     } catch (err) {
       console.error(err);
-      showToast(err.message || '채팅방을 삭제하지 못했어요');
+      showToast(err.message || '방을 삭제하지 못했어요');
     }
   }
 
@@ -790,6 +801,7 @@
       ? '공개 방이에요. 둘러보기에서 누구나 참여할 수 있어요'
       : '비공개 방이에요. 초대받은 사람만 볼 수 있어요';
     els.roomModalSub.prepend(kindIcon(room));
+    $('room-delete-box').hidden = !canDeleteRoom(room);
     try {
       const members = await api.getRoomMembers(room.id);
       if (roomModalRoom !== room) return;
@@ -854,6 +866,8 @@
       showToast(err.message || '방을 나가지 못했어요');
     }
   });
+
+  $('room-delete').addEventListener('click', () => { if (roomModalRoom) deleteRoom(roomModalRoom); });
 
   // ---------- 메시지 ----------
   /** 내 메시지인지: 로그인했으면 회원 id로, 아니면(skip-login) 닉네임으로 비교 */

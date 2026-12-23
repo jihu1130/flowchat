@@ -138,7 +138,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .room-list li:hover .room-delete,
 .room-list li.active .room-delete,
 .room-delete:focus-visible { opacity: 1; }
-.room-delete:hover { background: var(--danger-soft); color: var(--danger); }
+.room-delete:hover { background: var(--mist-deep); color: var(--text); } /* 숨기기라서 위험 색 아님 */
 @media (hover: none) { .room-delete { opacity: 1; } } /* 터치 기기는 항상 표시 */
 .room-list .empty-rooms { color: var(--muted); font-size: 13px; cursor: default; justify-content: center; padding: 18px 10px; }
 .room-list .empty-rooms:hover { background: none; }
@@ -607,3 +607,9 @@ input, textarea, select { font: inherit; color: inherit; }
 @media (max-width: 720px) {
   .search-panel { top: 0; right: 0; width: 100%; max-height: 100%; border-radius: 0; border-width: 0 0 1px; }
 }
+
+/* 방 정보 창: 방장 전용 방 삭제 (나가기 아래, 위험한 동작이라 구분선 아래에 따로) */
+.room-delete-box { border-top: 1px solid var(--line-soft); padding-top: 12px; margin-top: 2px; display: flex; flex-direction: column; gap: 6px; }
+.room-delete-box p { font-size: 12px !important; }
+.btn.danger-solid { background: var(--danger-soft); color: var(--danger); border-color: #f1c7bf; }
+.btn.danger-solid:hover { background: #f7dad4; }
