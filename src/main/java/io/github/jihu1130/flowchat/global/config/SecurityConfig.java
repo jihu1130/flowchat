@@ -23,7 +23,7 @@ import java.util.Map;
  *
  * - 정적 리소스(css, js)와 로그인/회원가입 관련 경로는 누구나 접근 가능
  * - 그 외 모든 요청(/, /api/**, /ws 등)은 로그인 필요
- * - 관리자 페이지(/admin)와 /api/admin/** 는 관리자(ROLE_ADMIN)만
+ * - 관리자 페이지(/admin)와 /api/admin/** 는 관리자만 (세션이 아닌 DB의 현재 권한으로 판단: AdminAuthorizationManager)
  * - 로그인 세션을 SessionRegistry에 기록 → 관리자가 회원을 정지하면 그 회원의 세션을 바로 끊을 수 있음
  * - 로그인은 Spring Security 기본 로그인 폼(/login) 사용
  *
@@ -52,12 +52,12 @@ public class SecurityConfig {
 
     @Bean
     @ConditionalOnBooleanProperty(name = "app.security.skip-login", havingValue = false, matchIfMissing = true)
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AdminAuthorizationManager adminAuthorization) throws Exception {
         http
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/css/**", "/js/**", "/images/**", "/favicon.ico").permitAll()
                 .requestMatchers("/login", "/signup", "/error").permitAll()
-                .requestMatchers("/admin", "/admin.html", "/api/admin/**").hasRole("ADMIN")
+                .requestMatchers("/admin", "/admin.html", "/api/admin/**").access(adminAuthorization) // DB의 현재 권한으로 판단
                 .anyRequest().authenticated()
             )
             .formLogin(form -> form

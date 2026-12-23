@@ -72,6 +72,21 @@ class AdminApiTest {
     }
 
     @Test
+    @DisplayName("세션의 권한이 옛날 값(USER)이어도 DB에서 관리자면 관리 화면에 들어갈 수 있다")
+    void staleUserSession_butAdminInDb_allowed() throws Exception {
+        // 권한 기능 전에 로그인했거나, 재시작 후에도 남은 세션 (devtools) — 예전엔 403
+        mvc.perform(get("/admin").with(user("admin").roles("USER"))).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/stats").with(user("admin").roles("USER"))).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("정지된 관리자 계정(DB 직접 변경 등)은 관리 화면 불가")
+    void suspendedAdmin_forbidden() throws Exception {
+        memberRepository.findByUsername("admin").orElseThrow().changeSuspended(true);
+        mvc.perform(get("/api/admin/stats").with(user("admin").roles("ADMIN"))).andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("관리자는 통계와 회원 목록(검색 포함)을 볼 수 있다")
     void admin_statsAndMembers() throws Exception {
         chatRoomService.create(new RoomCreateRequest("자유"), "alice");
