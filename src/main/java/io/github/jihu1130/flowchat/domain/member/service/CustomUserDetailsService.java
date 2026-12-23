@@ -30,6 +30,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         return User.withUsername(member.getUsername())
                 .password(member.getPassword())
                 .roles(member.getRole().name())
+                .disabled(member.isSuspended()) // 정지된 계정은 로그인 불가
                 .build();
     }
 }

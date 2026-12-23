@@ -1,5 +1,6 @@
 package io.github.jihu1130.flowchat.global.config;
 
+import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,8 @@ import static org.mockito.Mockito.when;
 class StompAuthorizationInterceptorTest {
 
     final RoomAccessService access = mock(RoomAccessService.class);
-    final StompAuthorizationInterceptor interceptor = new StompAuthorizationInterceptor(access);
+    final MemberRepository members = mock(MemberRepository.class);
+    final StompAuthorizationInterceptor interceptor = new StompAuthorizationInterceptor(access, members);
     final Principal carol = () -> "carol";
 
     private Message<byte[]> frame(StompCommand command, String destination) {
@@ -41,6 +43,14 @@ class StompAuthorizationInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SEND, "/topic/rooms/1"), null))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SEND, "/user/queue/friends"), null))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("정지된 회원은 열어 둔 연결로도 메시지를 보낼 수 없다")
+    void send_blockedWhenSuspended() {
+        when(members.existsByUsernameAndSuspendedTrue("carol")).thenReturn(true);
+        assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SEND, "/app/chat.send"), null))
                 .isInstanceOf(AccessDeniedException.class);
     }
 

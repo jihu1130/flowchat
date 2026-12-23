@@ -8,9 +8,9 @@
 ### 로그인 사용자
 `GET /api/me` (로그인 정보 없으면 204)
 ```json
-{ "id": 3, "username": "jihu", "nickname": "지후", "statusMessage": "공부 중", "profileImageUrl": "/uploads/profile/....png" }
+{ "id": 3, "username": "jihu", "nickname": "지후", "statusMessage": "공부 중", "profileImageUrl": "/uploads/profile/....png", "role": "USER" }
 ```
-`statusMessage`, `profileImageUrl`은 없으면 `null` (프론트는 이름 첫 글자 아바타 표시)
+`statusMessage`, `profileImageUrl`은 없으면 `null` (프론트는 이름 첫 글자 아바타 표시). `role`: `USER` / `ADMIN` (ADMIN이면 관리 탭 표시)
 
 ### 닉네임 / 상태 메시지 변경
 `PATCH /api/me/profile` 요청: `{ "nickname": "지후", "statusMessage": "공부 중" }` → 바뀐 내 정보
@@ -79,7 +79,7 @@
 
 ### 채팅방 삭제
 `DELETE /api/rooms/{roomId}` → `204`
-- 공개 방: 만든 사람만 (아니면 403) / 1:1 방: 두 참여자 / 없거나 볼 수 없는 방: 404
+- 공개 방: 만든 사람 또는 관리자 (아니면 403) / 1:1 방: 두 참여자 (관리자도 불가) / 없거나 볼 수 없는 방: 404
 - 방의 메시지와 읽음 기록도 함께 삭제
 - 공개 방은 모두에게 `/topic/rooms`, 1:1 방은 두 참여자에게만 `/user/queue/rooms` 로 `ROOM_DELETED`
 
@@ -110,12 +110,12 @@
 `senderId`는 보낸 회원 id, `sender`/`senderProfileImageUrl`은 조회 시점의 프로필. 프론트는 `senderId`와 `/api/me`의 `id`를 비교해 "내 메시지"를 구분합니다.
 각 메시지에는 `editedAt`(수정한 적 있으면 시각, 없으면 null)과 `deleted`(삭제됨이면 true, 이때 `content`는 `""`)도 들어 있습니다.
 
-### 메시지 수정 / 삭제 (내가 보낸 메시지만)
+### 메시지 수정 / 삭제 (내가 보낸 메시지만, 관리자는 공개 방 메시지 삭제 가능)
 - `PATCH /api/rooms/{roomId}/messages/{messageId}` 요청: `{ "content": "고친 내용" }` → 바뀐 메시지
   - 1~1000자, 앞뒤 공백 제거. 삭제된 메시지는 수정 불가 (400)
 - `DELETE /api/rooms/{roomId}/messages/{messageId}` → 삭제된 메시지 (`deleted: true`, `content: ""`)
   - 메시지 자리는 남고 내용만 지움 (서버에도 원래 내용을 남기지 않음). 안 읽은 수에서 빠짐
-- 남의 메시지면 403, 없는 메시지·다른 방의 메시지·볼 수 없는 1:1 방이면 404
+- 남의 메시지면 403 (관리자는 공개 방의 남의 메시지도 **삭제**만 가능), 없는 메시지·다른 방의 메시지·볼 수 없는 1:1 방이면 404
 - 성공하면 그 방의 `/topic/rooms/{roomId}` 구독자에게 `MESSAGE_UPDATED` / `MESSAGE_DELETED` 알림
 
 ### 방 접속자
@@ -127,6 +127,21 @@
 - `version`은 방마다 변화가 있을 때 1씩 증가. 아래 presence 알림과 비교해 **더 큰 version만** 반영
 - 서버 메모리에 보관 (서버 재시작 시 비워지고 재접속하면 다시 채워짐)
 
+## 관리자 (ROLE_ADMIN만, 아니면 403)
+
+관리자 계정은 앱 시작 시 자동 생성됩니다 (아이디 `app.admin.username`, 기본 `admin` / 비밀번호는 `application-secret.yaml`의 `app.admin.password`).
+
+| Method | URL | 설명 |
+|---|---|---|
+| GET | `/api/admin/stats` | `{ members, admins, suspended, publicRooms, directRooms, messages }` |
+| GET | `/api/admin/members?query=` | 회원 목록 (가입 순, query로 아이디/닉네임 검색) `[{ id, username, nickname, profileImageUrl, role, suspended, createdAt }]` |
+| PATCH | `/api/admin/members/{id}/role` | `{ "role": "ADMIN" }` → 바뀐 회원. 대상은 로그아웃됨 (다시 로그인해야 새 권한 적용) |
+| PATCH | `/api/admin/members/{id}/suspended` | `{ "suspended": true }` → 정지 / `false` → 해제. 정지하면 바로 로그아웃 |
+
+- 내 권한 변경·나 자신 정지·관리자 정지는 400 (관리자를 정지하려면 먼저 USER로)
+- 정지된 회원: 로그인하면 `/login?suspended`, 열려 있던 WebSocket으로도 메시지 전송 불가
+- 로그아웃된 회원의 화면에는 `/user/queue/account` 로 `{ "type": "SIGNED_OUT", "reason": "..." }` 알림
+
 ## WebSocket (STOMP)
 
 접속 엔드포인트: `ws://{host}/ws` (SockJS 없이 순수 WebSocket, 로그인 세션 쿠키로 인증)
@@ -137,6 +152,7 @@
 | SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) + 수정/삭제 알림 — 1:1 방은 참여자만 구독 가능 |
 | SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) — 1:1 방은 참여자만 |
 | SEND | `/app/chat.typing` | 입력 중 알림 `{"roomId":1,"typing":true}` — 입력하는 동안 3초마다, 멈추거나 전송하면 `typing:false` |
+| SUBSCRIBE | `/user/queue/account` | 나에게만: 정지/권한 변경으로 로그아웃됨 `{ "type": "SIGNED_OUT", "reason" }` |
 | SUBSCRIBE | `/topic/rooms/{roomId}/typing` | `{"roomId":1,"memberId":7,"nickname":"민수","typing":true}` — 5초간 소식 없으면 멈춘 것으로 간주. 1:1 방은 참여자만 |
 | SUBSCRIBE | `/topic/rooms` | 공개 방 생성/삭제 + 공개 방 새 메시지 알림 |
 | SUBSCRIBE | `/user/queue/rooms` | **나에게만**: 내 1:1 방 생성/삭제 + 1:1 방 새 메시지 알림 |

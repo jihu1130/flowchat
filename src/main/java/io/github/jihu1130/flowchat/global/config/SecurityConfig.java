@@ -7,15 +7,24 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.ExceptionMappingAuthenticationFailureHandler;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
+
+import java.util.Map;
 
 /**
  * 기본 보안 설정.
  *
  * - 정적 리소스(css, js)와 로그인/회원가입 관련 경로는 누구나 접근 가능
  * - 그 외 모든 요청(/, /api/**, /ws 등)은 로그인 필요
+ * - /api/admin/** 는 관리자(ROLE_ADMIN)만
+ * - 로그인 세션을 SessionRegistry에 기록 → 관리자가 회원을 정지하면 그 회원의 세션을 바로 끊을 수 있음
  * - 로그인은 Spring Security 기본 로그인 폼(/login) 사용
  *
  * 사용자 계정은 UserDetailsService 빈을 직접 구현하면 그걸 사용합니다.
@@ -48,16 +57,24 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/css/**", "/js/**", "/images/**", "/favicon.ico").permitAll()
                 .requestMatchers("/login", "/signup", "/error").permitAll()
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )
             .formLogin(form -> form
                 .loginPage("/login")              // templates/login.html (직접 만든 로그인 화면)
                 .defaultSuccessUrl("/", true)
+                .failureHandler(loginFailureHandler())
                 .permitAll()
             )
             .logout(logout -> logout
                 .logoutSuccessUrl("/login?logout")
                 .permitAll()
+            )
+            // 동시 로그인 수는 제한하지 않고(-1) 세션 목록만 기록. 끊긴 세션으로 요청하면 로그인 화면으로
+            .sessionManagement(session -> session
+                .maximumSessions(-1)
+                .sessionRegistry(sessionRegistry())
+                .expiredUrl("/login?expired")
             )
             // 프론트의 fetch(JSON) 요청과 WebSocket 핸드셰이크는 CSRF 토큰을 보내지 않으므로 제외.
             // (같은 출처 세션 쿠키로 인증되며, 폼 요청은 계속 CSRF 보호를 받음)
@@ -65,6 +82,26 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**", "/ws/**", "/logout"));
 
         return http.build();
+    }
+
+    /** 정지된 계정이면 /login?suspended, 그 외 실패는 /login?error */
+    private ExceptionMappingAuthenticationFailureHandler loginFailureHandler() {
+        var handler = new ExceptionMappingAuthenticationFailureHandler();
+        handler.setExceptionMappings(Map.of(DisabledException.class.getName(), "/login?suspended"));
+        handler.setDefaultFailureUrl("/login?error");
+        return handler;
+    }
+
+    /** 로그인 중인 세션 목록 (SessionKicker가 사용) */
+    @Bean
+    public SessionRegistry sessionRegistry() {
+        return new SessionRegistryImpl();
+    }
+
+    /** 세션이 끝나면(로그아웃/만료) SessionRegistry에서도 지워지도록 이벤트 발행 */
+    @Bean
+    public HttpSessionEventPublisher httpSessionEventPublisher() {
+        return new HttpSessionEventPublisher();
     }
 
     /** 회원가입 시 비밀번호는 반드시 이 인코더로 암호화해서 저장하세요. (기본: bcrypt) */

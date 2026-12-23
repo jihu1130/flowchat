@@ -13,6 +13,8 @@
       <p class="tagline">친구들과 실시간으로 대화하세요</p>
 
       <div class="alert error" th:if="${param.error}">아이디 또는 비밀번호가 올바르지 않습니다.</div>
+      <div class="alert error" th:if="${param.suspended}">관리자에 의해 정지된 계정입니다.</div>
+      <div class="alert info" th:if="${param.expired}">로그인이 만료되었습니다. 다시 로그인해 주세요.</div>
       <div class="alert info" th:if="${param.logout}">로그아웃되었습니다.</div>
       <div class="alert info" th:if="${param.signup}">가입이 완료되었습니다. 로그인해 주세요.</div>
 

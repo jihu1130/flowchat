@@ -10,6 +10,8 @@ import java.util.Optional;
 
 public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
 
+    long countByType(ChatRoom.Type type);
+
     /** 전체 방 (최신순) — 테스트/관리용. 화면 목록은 findVisible 사용 */
     List<ChatRoom> findAllByOrderByCreatedAtDesc();
 

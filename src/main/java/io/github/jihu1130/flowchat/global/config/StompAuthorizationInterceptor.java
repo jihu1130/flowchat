@@ -1,5 +1,6 @@
 package io.github.jihu1130.flowchat.global.config;
 
+import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.Message;
@@ -19,6 +20,7 @@ import java.util.regex.Pattern;
  * 클라이언트 → 서버 STOMP 프레임 권한 검사.
  *
  * SEND: /app/** 만 허용
+ *   + 정지된 회원은 보낼 수 없음 (정지 전에 열어 둔 WebSocket 연결 대비)
  *   → 브로커 경로(/topic, /queue)로 직접 보내면 서버 저장/권한 검사 없이 다른 사람에게 가짜 메시지를
  *     뿌릴 수 있으므로 차단
  * SUBSCRIBE:
@@ -33,6 +35,7 @@ public class StompAuthorizationInterceptor implements ChannelInterceptor {
     private static final Pattern ROOM_TOPIC = Pattern.compile("^/topic/rooms/(\\d+)(/presence|/typing)?$");
 
     private final RoomAccessService roomAccessService;
+    private final MemberRepository memberRepository;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -46,6 +49,9 @@ public class StompAuthorizationInterceptor implements ChannelInterceptor {
         if (accessor.getCommand() == StompCommand.SEND) {
             if (destination == null || !destination.startsWith("/app/")) {
                 throw new AccessDeniedException("허용되지 않은 전송 경로입니다: " + destination);
+            }
+            if (user != null && memberRepository.existsByUsernameAndSuspendedTrue(user.getName())) {
+                throw new AccessDeniedException("정지된 계정입니다");
             }
         } else if (accessor.getCommand() == StompCommand.SUBSCRIBE && destination != null) {
             if (destination.startsWith("/queue/")) {

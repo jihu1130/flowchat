@@ -45,6 +45,12 @@
     removeProfileImage: () => request('DELETE', '/api/me/profile-image'),
     logout: () => fetch('/logout', { method: 'POST' }).then(() => location.assign('/login?logout')),
 
+    // ----- 관리자 -----
+    adminStats: () => request('GET', '/api/admin/stats'),
+    adminMembers: (query) => request('GET', `/api/admin/members${query ? `?query=${encodeURIComponent(query)}` : ''}`),
+    adminChangeRole: (memberId, role) => request('PATCH', `/api/admin/members/${memberId}/role`, { role }),
+    adminSetSuspended: (memberId, suspended) => request('PATCH', `/api/admin/members/${memberId}/suspended`, { suspended }),
+
     // ----- 친구 -----
     searchMember: (username) => request('GET', `/api/members/search?username=${encodeURIComponent(username)}`),
     getFriends: () => request('GET', '/api/friends'),
@@ -100,6 +106,8 @@
         subscribeMyRooms: (onEvent) => sub('/user/queue/rooms', onEvent),
         /** 나에게만 오는 친구 알림 */
         subscribeFriends: (onEvent) => sub('/user/queue/friends', onEvent),
+        /** 나에게만: 계정 알림 (정지/권한 변경으로 로그아웃됨) */
+        subscribeAccount: (onEvent) => sub('/user/queue/account', onEvent),
         /** 방 접속자 변경 알림 (JOIN / LEAVE + 전체 목록) */
         subscribePresence: (roomId, onPresence) => sub(`/topic/rooms/${roomId}/presence`, onPresence),
         /** 방에서 누가 입력 중인지 */
@@ -277,6 +285,7 @@
         },
         subscribeMyRooms: () => () => {},
         subscribeFriends: () => () => {},
+        subscribeAccount: () => () => {},
         subscribePresence: () => () => {}, // mock: 접속자 변화 없음
         subscribeTyping: () => () => {}, // mock: 입력 중 알림 없음
         sendTyping() {},

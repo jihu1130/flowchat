@@ -17,6 +17,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **방 목록 실시간 갱신** — 다른 사람이 방을 만들거나 지우면 새로고침 없이 반영, 보던 방이 삭제되면 바로 닫힘
 - **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
 - **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
+- **관리자** — 관리 탭에서 통계, 회원 검색, 관리자 지정/해제, 계정 정지(즉시 로그아웃·로그인 차단). 모든 공개 방과 그 메시지 삭제 가능 (남의 1:1 방은 관리자도 볼 수 없음)
 - **입력 중 표시** — 같은 방 사람이 입력하면 "OO님이 입력 중..." 표시 (저장하지 않음, 5초간 소식 없으면 사라짐)
 - **안 읽은 메시지 수** — 방 목록에 숫자 배지, 브라우저 탭 제목에 전체 개수, 실시간 갱신
 - **보낸 사람 위조 방지** — 메시지의 보낸 사람은 클라이언트 값이 아닌 로그인 정보로 결정, 브로커 경로 직접 전송 차단
@@ -40,7 +41,9 @@ src/main/java/io/github/jihu1130/flowchat
 │  ├─ room       공개 방·1:1 방 생성/조회/삭제, 방 접근 권한(RoomAccessService)
 │  ├─ message    메시지 저장/조회(페이징), STOMP 메시지 처리
 │  ├─ presence   방 접속자 추적 (WebSocket 구독 이벤트)
-│  └─ read       읽음 위치 저장, 안 읽은 메시지 수
+│  ├─ read       읽음 위치 저장, 안 읽은 메시지 수
+│  ├─ typing     입력 중 표시
+│  └─ admin      관리자 통계/회원 관리/정지 (세션 끊기)
 └─ global
    ├─ config     SecurityConfig, WebSocketConfig(+STOMP 권한 검사), WebMvcConfig
    └─ exception  REST API 공통 예외 처리
@@ -118,6 +121,8 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | POST | `/api/friends/requests` | 친구 요청 |
 | POST | `/api/friends/requests/{id}/accept` | 요청 수락 |
 | DELETE | `/api/friends/requests/{id}`, `/api/friends/{friendId}` | 요청 거절·취소, 친구 삭제 |
+| GET | `/api/admin/stats`, `/api/admin/members?query=` | (관리자) 통계, 회원 목록 |
+| PATCH | `/api/admin/members/{id}/role`, `/api/admin/members/{id}/suspended` | (관리자) 권한 변경, 정지/해제 |
 | GET | `/api/rooms` | 채팅방 목록 (공개 방 + 내 1:1 방, 안 읽은 수 포함) |
 | POST | `/api/rooms` | 공개 채팅방 생성 |
 | POST | `/api/rooms/direct` | 친구와 1:1 방 열기 |

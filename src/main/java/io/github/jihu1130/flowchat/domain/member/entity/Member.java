@@ -51,6 +51,11 @@ public class Member {
     @Column(nullable = false, length = 10)
     private Role role = Role.USER;
 
+    /** 관리자가 정지한 계정 → 로그인 불가 */
+    @ColumnDefault("false")
+    @Column(nullable = false)
+    private boolean suspended = false;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -78,6 +83,14 @@ public class Member {
 
     public void changeRole(Role role) {
         this.role = role;
+    }
+
+    public boolean isAdmin() {
+        return role == Role.ADMIN;
+    }
+
+    public void changeSuspended(boolean suspended) {
+        this.suspended = suspended;
     }
 
     public void changeProfileImage(String fileName) {

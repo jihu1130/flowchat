@@ -91,22 +91,40 @@ public class ChatMessageService {
         return MessageResponse.from(message);
     }
 
-    /** 내 메시지 삭제 (이미 삭제된 메시지면 그대로 반환) */
+    /**
+     * 메시지 삭제: 내 메시지, 또는 관리자는 공개 방의 모든 메시지 (이미 삭제된 메시지면 그대로 반환).
+     * 방에 들어갈 수 있는지는 컨트롤러에서 먼저 확인하므로 관리자도 남의 1:1 방 메시지는 지울 수 없음
+     */
     @Transactional
     public MessageResponse delete(String username, Long roomId, Long messageId) {
-        ChatMessage message = findMine(username, roomId, messageId);
+        ChatMessage message = findDeletable(username, roomId, messageId);
         if (!message.isDeleted()) {
             message.delete();
         }
         return MessageResponse.from(message);
     }
 
+    private ChatMessage findDeletable(String username, Long roomId, Long messageId) {
+        Member me = memberRepository.findByUsername(username)
+                .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
+        ChatMessage message = findInRoom(roomId, messageId);
+        boolean moderator = me.isAdmin() && !message.getRoom().isDirect();
+        if (!message.isSentBy(me.getId()) && !moderator) {
+            throw new AccessDeniedException("내가 보낸 메시지만 수정·삭제할 수 있습니다");
+        }
+        return message;
+    }
+
+    private ChatMessage findInRoom(Long roomId, Long messageId) {
+        return chatMessageRepository.findById(messageId)
+                .filter(m -> m.getRoom().getId().equals(roomId)) // 주소의 방과 메시지의 방이 같아야 함
+                .orElseThrow(() -> new NoSuchElementException("메시지를 찾을 수 없습니다: " + messageId));
+    }
+
     private ChatMessage findMine(String username, Long roomId, Long messageId) {
         Member me = memberRepository.findByUsername(username)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
-        ChatMessage message = chatMessageRepository.findById(messageId)
-                .filter(m -> m.getRoom().getId().equals(roomId)) // 주소의 방과 메시지의 방이 같아야 함
-                .orElseThrow(() -> new NoSuchElementException("메시지를 찾을 수 없습니다: " + messageId));
+        ChatMessage message = findInRoom(roomId, messageId);
         if (!message.isSentBy(me.getId())) {
             throw new AccessDeniedException("내가 보낸 메시지만 수정·삭제할 수 있습니다");
         }

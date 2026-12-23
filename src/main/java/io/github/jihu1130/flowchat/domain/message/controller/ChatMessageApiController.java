@@ -51,7 +51,7 @@ public class ChatMessageApiController {
         return updated;
     }
 
-    /** 내 메시지 삭제 → 방에 있는 사람들에게 MESSAGE_DELETED ("삭제된 메시지입니다"로 표시) */
+    /** 메시지 삭제 (내 메시지, 관리자는 공개 방의 모든 메시지) → 방에 있는 사람들에게 MESSAGE_DELETED ("삭제된 메시지입니다"로 표시) */
     @DeleteMapping("/{messageId}")
     public MessageResponse delete(@PathVariable("roomId") Long roomId, @PathVariable("messageId") Long messageId,
                                   @AuthenticationPrincipal UserDetails user) {

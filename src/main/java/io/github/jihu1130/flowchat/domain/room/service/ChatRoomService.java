@@ -92,7 +92,7 @@ public class ChatRoomService {
     }
 
     /**
-     * 방 삭제: 공개 방은 만든 사람, 1:1 방은 두 참여자. 메시지/읽음 기록도 함께 삭제.
+     * 방 삭제: 공개 방은 만든 사람 또는 관리자, 1:1 방은 두 참여자 (관리자도 남의 1:1 방은 못 봄). 메시지/읽음 기록도 함께 삭제.
      * @throws NoSuchElementException 없는 방, 또는 내가 볼 수 없는 1:1 방 (404)
      * @throws AccessDeniedException  공개 방의 방장이 아님 (403)
      */
@@ -105,7 +105,7 @@ public class ChatRoomService {
         if (!room.isAccessibleBy(member.getId())) {
             throw new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId);
         }
-        if (!room.isDeletableBy(member.getId())) {
+        if (!room.isDeletableBy(member.getId()) && !(member.isAdmin() && !room.isDirect())) {
             throw new AccessDeniedException("방을 만든 사람만 삭제할 수 있습니다");
         }
 
