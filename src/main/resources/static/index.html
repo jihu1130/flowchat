@@ -10,7 +10,7 @@
   <!-- 닉네임 입력 (로그인 정보가 없을 때만: skip-login 모드) -->
   <div id="nickname-modal" class="modal hidden">
     <form id="nickname-form" class="modal-card">
-      <h2>FlowChat</h2>
+      <h2>flowchat</h2>
       <p>채팅에서 사용할 닉네임을 입력하세요.</p>
       <input id="nickname-input" maxlength="20" placeholder="닉네임" required autocomplete="off">
       <button type="submit">시작하기</button>
@@ -81,7 +81,7 @@
   <div class="app">
     <aside class="sidebar">
       <header class="sidebar-header">
-        <h1>FlowChat</h1>
+        <h1>flowchat</h1>
         <a id="admin-link" class="admin-link" href="/admin" title="관리자 페이지" hidden>관리</a>
         <button id="me-btn" class="me-btn" type="button" title="프로필 설정">
           <span id="me-avatar" class="avatar sm"></span>
@@ -102,12 +102,12 @@
           <input id="room-input" maxlength="30" placeholder="새 단체방 이름" required autocomplete="off">
           <select id="room-visibility" class="visibility-select" aria-label="공개 범위"
                   title="비공개: 초대한 사람만 / 공개: 둘러보기에서 누구나 참여">
-            <option value="PRIVATE">🔒 비공개</option>
-            <option value="PUBLIC">🌐 공개</option>
+            <option value="PRIVATE">비공개</option>
+            <option value="PUBLIC">공개</option>
           </select>
           <button type="submit" aria-label="단체방 만들기">+</button>
         </form>
-        <button id="browse-toggle" class="browse-toggle" type="button" aria-expanded="false">🌐 공개 방 둘러보기</button>
+        <button id="browse-toggle" class="browse-toggle" type="button" aria-expanded="false"><span class="kind-icon public" aria-hidden="true"></span>공개 방 둘러보기</button>
         <div id="browse-panel" class="browse-panel" hidden>
           <form id="browse-form" class="room-form">
             <input id="browse-input" maxlength="30" placeholder="공개 방 이름 검색" autocomplete="off">
@@ -148,7 +148,8 @@
           <p id="room-subtitle" class="room-subtitle" hidden></p>
         </div>
         <button id="room-info-btn" class="room-info-btn" type="button" hidden title="참여자 · 초대 · 나가기">
-          👥 <span id="room-member-count">0</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.6-3.3 3.2-5.5 6.5-5.5s5.9 2.2 6.5 5.5"/><path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.4c2 .8 3.2 2.6 3.5 5.1"/></g></svg>
+          <span id="room-member-count">0</span>
         </button>
         <div class="members">
           <button id="members-btn" class="members-btn" type="button" hidden

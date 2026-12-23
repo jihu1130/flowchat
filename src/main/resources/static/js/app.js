@@ -64,8 +64,15 @@
   const PAGE_SIZE = 50;
   const myId = () => state.me?.id ?? null;
 
+  // 좁은 화면(휴대폰)에서는 Shift+Enter 안내가 두 줄로 넘치고 쓸 일도 없으니 짧게
+  const narrow = window.matchMedia('(max-width: 720px)');
+  const setInputHint = () => { els.msgInput.placeholder = narrow.matches ? '메시지 입력' : '메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)'; };
+  setInputHint();
+  narrow.addEventListener('change', setInputHint);
+
   // ---------- 유틸 ----------
-  const COLORS = ['#3b5bdb', '#0ca678', '#f08c00', '#e64980', '#7048e8', '#1098ad'];
+  // 아바타 색: 소나무 초록 화면과 어울리는 차분한 색 (흰 글자가 읽히는 진하기)
+  const COLORS = ['#2f6f62', '#a86a2c', '#665a96', '#3c6a96', '#9c4d55', '#567532'];
   const colorOf = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
   /** 아바타 요소 채우기: 사진이 있으면 사진, 없으면 이름 첫 글자 + 색 */
@@ -377,7 +384,14 @@
   /** 목록의 삭제 버튼: 1:1 방은 참여자 누구나, 단체방은 방장 */
   const canDelete = (room) => isDirect(room) || (myId() != null && room.ownerId === myId());
   const roomKindText = (room) => isDirect(room) ? '1:1 채팅'
-    : `${isPublicRoom(room) ? '🌐 공개' : '🔒 비공개'} · ${room.memberCount ?? 1}명`;
+    : `${isPublicRoom(room) ? '공개' : '비공개'} · ${room.memberCount ?? 1}명`;
+  /** 공개/비공개 선 아이콘 (모양은 css의 .kind-icon) */
+  function kindIcon(room) {
+    const i = document.createElement('span');
+    i.className = `kind-icon ${isPublicRoom(room) ? 'public' : 'private'}`;
+    i.setAttribute('aria-hidden', 'true');
+    return i;
+  }
 
   /** 브라우저 탭 제목에 전체 안 읽은 수: "(3) FlowChat" */
   function updateTitle() {
@@ -399,8 +413,9 @@
     );
     if (!isDirect(room)) {
       const kind = document.createElement('span');
-      kind.className = 'room-kind';
-      kind.textContent = isPublicRoom(room) ? '🌐' : '🔒';
+      kind.className = `room-kind ${isPublicRoom(room) ? 'public' : 'private'}`;
+      kind.setAttribute('role', 'img');
+      kind.setAttribute('aria-label', isPublicRoom(room) ? '공개 방' : '비공개 방');
       kind.title = `${isPublicRoom(room) ? '공개' : '비공개'} · ${room.memberCount ?? 1}명`;
       name.after(kind);
     }
@@ -454,7 +469,7 @@
   async function deleteRoom(room) {
     const msg = isDirect(room)
       ? `${roomName(room)}님과의 1:1 채팅방을 삭제할까요?\n두 사람 모두에게서 대화 내용이 삭제되며 되돌릴 수 없어요.`
-      : `'${room.name}' 채팅방을 삭제할까요?\n모든 참여자에게서 방과 메시지가 삭제되며 되돌릴 수 없어요.\n(나만 빠지려면 방 안의 👥 → 방 나가기)`;
+      : `'${room.name}' 채팅방을 삭제할까요?\n모든 참여자에게서 방과 메시지가 삭제되며 되돌릴 수 없어요.\n(나만 빠지려면 방 안의 참여자 버튼 → 방 나가기)`;
     if (!confirm(msg)) return;
     try {
       await api.deleteRoom(room.id);
@@ -536,6 +551,7 @@
     els.roomAvatar.classList.toggle('square', !isDirect(room));
     const sub = isDirect(room) ? (room.partner?.statusMessage || '1:1 채팅') : roomKindText(room);
     els.roomSubtitle.textContent = sub;
+    if (!isDirect(room)) els.roomSubtitle.prepend(kindIcon(room), ' ');
     els.roomSubtitle.hidden = false;
     els.roomInfoBtn.hidden = isDirect(room);
     els.roomMemberCount.textContent = room.memberCount ?? 1;
@@ -705,8 +721,9 @@
     if (!room) return;
     els.roomModalTitle.textContent = room.name;
     els.roomModalSub.textContent = isPublicRoom(room)
-      ? '🌐 공개 방 · 둘러보기에서 누구나 참여할 수 있어요'
-      : '🔒 비공개 방 · 초대받은 사람만 볼 수 있어요';
+      ? '공개 방이에요. 둘러보기에서 누구나 참여할 수 있어요'
+      : '비공개 방이에요. 초대받은 사람만 볼 수 있어요';
+    els.roomModalSub.prepend(kindIcon(room));
     try {
       const members = await api.getRoomMembers(room.id);
       if (roomModalRoom !== room) return;
