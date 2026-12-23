@@ -183,7 +183,8 @@ input, textarea { font: inherit; color: inherit; }
   background: var(--panel); border-top: 1px solid var(--line);
 }
 .composer textarea {
-  flex: 1; resize: none; max-height: 140px; overflow-y: hidden;
+  /* 입력창은 7줄(이전보다 2줄 더)까지 늘어나고, 그보다 길면 휠로 스크롤 */
+  flex: 1; resize: none; max-height: 182px; overflow-y: hidden;
   padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--bg); outline: none; line-height: 1.4;
 }
@@ -395,3 +396,11 @@ input, textarea { font: inherit; color: inherit; }
 .room-card .people-list { max-height: 220px; overflow-y: auto; }
 .room-form input { min-width: 0; }
 .room-form .visibility-select { flex-shrink: 0; width: 92px; }
+
+/* 글자 수 초과 (디스코드처럼 입력창 옆에 빨간 숫자) */
+.char-over {
+  align-self: center; flex-shrink: 0; min-width: 44px; text-align: right;
+  font-size: 13px; font-weight: 700; color: #e03131; font-variant-numeric: tabular-nums;
+}
+.composer.over-limit textarea { border-color: #ffa8a8; }
+.composer.over-limit button[type=submit] { opacity: .55; }

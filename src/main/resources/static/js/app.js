@@ -22,7 +22,7 @@
     roomAvatar: $('room-avatar'), roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
     status: $('conn-status'), back: $('back'),
     messages: $('messages'), msgForm: $('message-form'), msgInput: $('message-input'),
-    attachBtn: $('attach-btn'), attachInput: $('attach-input'), sendBtn: $('send-btn'),
+    attachBtn: $('attach-btn'), attachInput: $('attach-input'), sendBtn: $('send-btn'), charOver: $('char-over'),
     editBanner: $('edit-banner'), editPreview: $('edit-preview'), editCancel: $('edit-cancel'),
     typingIndicator: $('typing-indicator'),
     toast: $('toast'),
@@ -1296,6 +1296,7 @@
   }
 
   function sendMessage() {
+    if (!checkLength()) return; // 길이를 가장 먼저 확인 (수정도 같음)
     if (state.editing) { saveEdit(); return; }
     const content = els.msgInput.value.trim();
     if (!content || !state.currentRoom) return;
@@ -1318,6 +1319,7 @@
     if (!room || !files.length) return;
     if (state.editing) { showToast('수정을 마친 뒤에 파일을 보내 주세요'); return; }
     if (!state.me) { showToast('로그인해야 파일을 보낼 수 있어요'); return; }
+    if (!checkLength()) return; // 입력창 글은 첫 파일의 설명으로 붙으므로 같은 제한
     let caption = els.msgInput.value.trim();
     for (const file of files) {
       if (file.size > MAX_ATTACHMENT) { showToast(`${file.name}: 10MB 이하만 보낼 수 있어요`); continue; }
@@ -1379,9 +1381,36 @@
     else if (e.key === 'Escape' && state.editing) { e.preventDefault(); finishEdit(); }
     else if (e.key === 'ArrowUp' && !state.editing && !els.msgInput.value) { e.preventDefault(); editLastMine(); }
   });
+  const COMPOSER_MAX_HEIGHT = 182; // 7줄. 넘으면 입력창 안에서 휠로 스크롤
   function autoResize() {
     els.msgInput.style.height = 'auto';
-    els.msgInput.style.height = Math.min(els.msgInput.scrollHeight, 140) + 'px';
+    const full = els.msgInput.scrollHeight;
+    els.msgInput.style.height = Math.min(full, COMPOSER_MAX_HEIGHT) + 'px';
+    els.msgInput.style.overflowY = full > COMPOSER_MAX_HEIGHT ? 'auto' : 'hidden';
+    updateCharLimit();
+  }
+
+  // ---------- 글자 수 제한 ----------
+  // 입력은 얼마든지 할 수 있고, 보낼 때 길이를 먼저 확인. 넘은 만큼 입력창 옆에 빨간 숫자로 표시
+  const MAX_MESSAGE_LENGTH = 1000; // 서버와 같은 값 (ChatMessageService.MAX_LENGTH)
+  const overBy = () => els.msgInput.value.trim().length - MAX_MESSAGE_LENGTH;
+
+  function updateCharLimit() {
+    const over = overBy();
+    els.charOver.hidden = over <= 0;
+    els.charOver.textContent = over > 0 ? `-${over.toLocaleString()}` : '';
+    els.charOver.title = over > 0
+      ? `${MAX_MESSAGE_LENGTH.toLocaleString()}자까지 보낼 수 있어요 (${over.toLocaleString()}자 초과)` : '';
+    els.msgForm.classList.toggle('over-limit', over > 0);
+  }
+
+  /** 길이를 넘었으면 안내하고 false */
+  function checkLength() {
+    const over = overBy();
+    if (over <= 0) return true;
+    showToast(`글자 수가 ${over.toLocaleString()}자 넘어서 보낼 수 없어요 (최대 ${MAX_MESSAGE_LENGTH.toLocaleString()}자)`);
+    els.msgInput.focus();
+    return false;
   }
   els.msgInput.addEventListener('input', onComposerInput);
 
