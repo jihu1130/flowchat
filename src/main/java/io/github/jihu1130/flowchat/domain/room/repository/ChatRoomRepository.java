@@ -23,17 +23,29 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
 
     List<ChatRoom> findByType(ChatRoom.Type type);
 
-    /** 내 채팅 목록: 내가 참여한 단체방 + 내 1:1 방 (최신순) */
+    /** 내 채팅 목록: 내가 참여한 단체방 + 내 1:1 방 중 내가 숨기지 않은 것 (최신순) */
     @Query("""
             select r from ChatRoom r
             left join fetch r.memberA ma
             left join fetch r.memberB mb
             where (r.type = io.github.jihu1130.flowchat.domain.room.entity.ChatRoom.Type.GROUP
                    and exists (select 1 from RoomMember rm where rm.room = r and rm.member.id = :memberId))
-               or ma.id = :memberId or mb.id = :memberId
+               or (ma.id = :memberId and r.hiddenByA = false)
+               or (mb.id = :memberId and r.hiddenByB = false)
             order by r.createdAt desc, r.id desc
             """)
     List<ChatRoom> findMine(@Param("memberId") Long memberId);
+
+    /** 내가 참여한 모든 방 (숨긴 1:1 방 포함) — 온라인 알림처럼 상대 화면에 보내야 하는 경우 */
+    @Query("""
+            select r from ChatRoom r
+            left join r.memberA ma
+            left join r.memberB mb
+            where (r.type = io.github.jihu1130.flowchat.domain.room.entity.ChatRoom.Type.GROUP
+                   and exists (select 1 from RoomMember rm where rm.room = r and rm.member.id = :memberId))
+               or ma.id = :memberId or mb.id = :memberId
+            """)
+    List<ChatRoom> findAllParticipating(@Param("memberId") Long memberId);
 
     /** 둘러보기: 내가 아직 참여하지 않은 공개 방 (이름 검색, 최신순) */
     @Query("""

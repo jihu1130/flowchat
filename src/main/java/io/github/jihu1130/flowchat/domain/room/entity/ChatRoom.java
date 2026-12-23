@@ -63,6 +63,18 @@ public class ChatRoom {
     @JoinColumn(name = "member_b_id")
     private Member memberB;
 
+    /**
+     * 1:1 방을 각자 목록에서 숨겼는지 (X 버튼). 숨겨도 방·메시지는 그대로이고 상대 목록에는 계속 보임.
+     * 새 메시지가 오거나 다시 열면 풀림. 기존 방은 숨기지 않은 상태(false)
+     */
+    @ColumnDefault("false")
+    @Column(nullable = false)
+    private boolean hiddenByA = false;
+
+    @ColumnDefault("false")
+    @Column(nullable = false)
+    private boolean hiddenByB = false;
+
     /** 1:1 방 중복 방지 키 (GROUP이면 null) */
     @Column(unique = true, length = 41)
     private String directKey;
@@ -126,5 +138,32 @@ public class ChatRoom {
 
     public void changeOwner(Member newOwner) {
         this.owner = newOwner;
+    }
+
+    /** 1:1 방을 이 참여자 목록에서만 숨김 (참여자가 아니면 아무 일도 안 함) */
+    public void hideFor(Long memberId) {
+        if (!isDirect()) {
+            return;
+        }
+        if (memberA.getId().equals(memberId)) hiddenByA = true;
+        if (memberB.getId().equals(memberId)) hiddenByB = true;
+    }
+
+    public void unhideFor(Long memberId) {
+        if (!isDirect()) {
+            return;
+        }
+        if (memberA.getId().equals(memberId)) hiddenByA = false;
+        if (memberB.getId().equals(memberId)) hiddenByB = false;
+    }
+
+    /** 새 메시지가 오면 두 사람 모두 목록에 다시 보이게 */
+    public void unhideAll() {
+        hiddenByA = false;
+        hiddenByB = false;
+    }
+
+    public boolean isHiddenFor(Long memberId) {
+        return isDirect() && ((memberA.getId().equals(memberId) && hiddenByA) || (memberB.getId().equals(memberId) && hiddenByB));
     }
 }

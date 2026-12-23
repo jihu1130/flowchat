@@ -120,11 +120,20 @@ public class ChatRoomApiController {
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.forMe());
     }
 
-    /** 방 삭제 (단체방: 방장, 공개 방은 관리자도 / 1:1 방: 두 참여자). 성공 시 204 + 참여자들에게 삭제 알림 */
+    /**
+     * 방 삭제 버튼(X). 성공 시 204.
+     * - 단체방: 방장(공개 방은 관리자도)만, 방 삭제 + 참여자들에게 ROOM_DELETED
+     * - 1:1 방: 내 목록에서만 숨김 (상대는 그대로) + 나에게만 ROOM_REMOVED
+     */
     @DeleteMapping("/{roomId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
         var deleted = chatRoomService.delete(roomId, requireLogin(user));
+        if (deleted.hiddenOnly()) {
+            // 1:1 방 숨김: 상대에게는 알리지 않음. 내 다른 탭에서도 목록에서 빠지도록 나에게만 ROOM_REMOVED
+            notify(deleted.participantUsernames(), RoomEvent.removed(roomId, deleted.actorId()));
+            return;
+        }
         notify(deleted.participantUsernames(), RoomEvent.deleted(roomId));
     }
 

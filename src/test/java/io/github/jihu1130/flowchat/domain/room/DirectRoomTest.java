@@ -122,15 +122,40 @@ class DirectRoomTest {
     }
 
     @Test
-    @DisplayName("삭제: 1:1 방은 두 참여자 누구나, 제3자는 404")
-    void deleteDirect() {
+    @DisplayName("1:1 방 X: 누른 사람 목록에서만 숨기고, 상대 목록·메시지·접근은 그대로. 제3자는 404")
+    void hideDirect() {
         Long dm = openAliceBob();
+        chatMessageService.send("alice", new ChatSendRequest(dm, "안녕"));
         assertThatThrownBy(() -> chatRoomService.delete(dm, "carol")).isInstanceOf(NoSuchElementException.class);
 
-        var deleted = chatRoomService.delete(dm, "bob");
-        assertThat(deleted.direct()).isTrue();
-        assertThat(deleted.participantUsernames()).containsExactlyInAnyOrder("alice", "bob");
-        assertThat(roomAccessService.canAccess(dm, "alice")).isFalse();
+        var hidden = chatRoomService.delete(dm, "bob");
+        assertThat(hidden.hiddenOnly()).isTrue();
+        assertThat(hidden.participantUsernames()).containsExactly("bob"); // 알림은 나에게만
+
+        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).doesNotContain(dm);
+        assertThat(chatRoomService.findAll("alice")).extracting(RoomResponse::id).contains(dm);
+        assertThat(roomAccessService.canAccess(dm, "alice")).isTrue();
+        assertThat(roomAccessService.canAccess(dm, "bob")).isTrue(); // 숨겼을 뿐 방은 그대로
+        assertThat(chatMessageService.findByRoom(dm, null, 50, "bob")).hasSize(1); // 메시지도 그대로
+    }
+
+    @Test
+    @DisplayName("숨긴 1:1 방은 새 메시지가 오거나(누가 보내든) 친구 목록에서 다시 열면 다시 보인다")
+    void hiddenDirect_reappears() {
+        Long dm = openAliceBob();
+        chatRoomService.delete(dm, "bob");
+
+        chatMessageService.send("alice", new ChatSendRequest(dm, "다시 연락해요"));
+        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).contains(dm);
+
+        chatRoomService.delete(dm, "bob");
+        chatRoomService.openDirect("bob", aliceId); // bob이 친구 목록에서 다시 열기
+        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).contains(dm);
+
+        // 둘 다 숨겨도 방은 남아 있고, 다시 열면 같은 방
+        chatRoomService.delete(dm, "alice");
+        chatRoomService.delete(dm, "bob");
+        assertThat(chatRoomService.openDirect("alice", bobId).forMe().id()).isEqualTo(dm);
     }
 
     @Test

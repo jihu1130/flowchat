@@ -157,6 +157,7 @@ public class ChatMessageService {
         Member sender = memberRepository.findByUsername(username)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
 
+        room.unhideAll(); // 1:1 방을 숨겼던 사람에게도 새 메시지가 오면 다시 보이게 (단체방은 아무 일 없음)
         ChatMessage saved = chatMessageRepository.save(ChatMessage.create(room, sender, content));
         return MessageResponse.from(saved);
     }
@@ -178,6 +179,7 @@ public class ChatMessageService {
 
         Attachment attachment = attachmentStorage.save(file);
         try {
+            room.unhideAll(); // 숨긴 1:1 방도 새 메시지가 오면 다시 보이게
             ChatMessage saved = chatMessageRepository.save(ChatMessage.createWithAttachment(room, sender, text, attachment));
             return MessageResponse.from(saved);
         } catch (RuntimeException e) {

@@ -40,8 +40,9 @@ public class ChatRoomService {
                                    Long actorId) {
     }
 
-    /** 삭제된 방 정보 (알림 대상 = 지우기 전 참여자들) */
-    public record DeletedRoom(Long roomId, boolean direct, List<String> participantUsernames) {
+    /** 삭제(또는 1:1 방 숨김) 결과. 알림 대상 = 지우기 전 참여자들 / 숨김이면 나만. hiddenOnly = 1:1 방을 내 목록에서만 숨김 */
+    public record DeletedRoom(Long roomId, boolean direct, List<String> participantUsernames, boolean hiddenOnly,
+                              Long actorId) {
     }
 
     /** 단체방 만들기 결과: 방 + 함께 초대된 사람들 */
@@ -219,6 +220,7 @@ public class ChatRoomService {
         var existing = chatRoomRepository.findByDirectKey(ChatRoom.directKey(me.getId(), friend.getId()));
         if (existing.isPresent()) {
             ChatRoom room = existing.get();
+            room.unhideFor(me.getId()); // 내가 숨겼던 방이면 다시 내 목록에
             return new DirectRoomResult(RoomResponse.from(room, me.getId(), 2, 0),
                     RoomResponse.from(room, friend.getId(), 2, 0), friend.getUsername(), false, me.getId());
         }
@@ -234,7 +236,10 @@ public class ChatRoomService {
     // ---------- 삭제 ----------
 
     /**
-     * 방 삭제: 단체방은 방장(또는 공개 방이면 관리자), 1:1 방은 두 참여자. 메시지·첨부·읽음·참여 기록도 함께 삭제.
+     * 방 삭제 버튼(X).
+     * - 단체방: 방장(또는 공개 방이면 관리자)만. 방과 메시지·첨부·읽음·참여 기록을 모두 삭제
+     * - 1:1 방: **누른 사람 목록에서만 숨김**. 방·메시지는 그대로이고 상대 목록에는 계속 보임.
+     *   새 메시지가 오거나(누가 보내든) 친구 목록에서 다시 열면 다시 보임
      * @throws NoSuchElementException 없는 방, 또는 내가 볼 수 없는 방 (404)
      * @throws AccessDeniedException  방장이 아님 (403)
      */
@@ -248,7 +253,8 @@ public class ChatRoomService {
             if (!room.isDirectParticipant(member.getId())) {
                 throw notFound(roomId);
             }
-            participants = List.of(room.getMemberA().getUsername(), room.getMemberB().getUsername());
+            room.hideFor(member.getId());
+            return new DeletedRoom(roomId, true, List.of(member.getUsername()), true, member.getId()); // 알림은 나에게만 (다른 탭)
         } else {
             boolean joined = roomMemberRepository.existsByRoomIdAndMemberId(roomId, member.getId());
             boolean moderator = member.isAdmin() && room.isPublicGroup();
@@ -265,7 +271,7 @@ public class ChatRoomService {
         }
 
         deleteRoomData(roomId);
-        return new DeletedRoom(roomId, room.isDirect(), participants);
+        return new DeletedRoom(roomId, false, participants, false, member.getId());
     }
 
     // ---------- 내부 ----------

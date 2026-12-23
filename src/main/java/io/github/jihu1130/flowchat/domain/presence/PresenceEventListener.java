@@ -49,7 +49,8 @@ public class PresenceEventListener {
     private void broadcast(String username, boolean online) {
         memberRepository.findByUsername(username).ifPresent(member -> {
             log.debug("presence {} {}", username, online ? "ONLINE" : "OFFLINE");
-            chatRoomRepository.findMine(member.getId()).forEach(room ->
+            // 내가 숨긴 1:1 방도 상대에게는 보이므로 포함
+            chatRoomRepository.findAllParticipating(member.getId()).forEach(room ->
                     messagingTemplate.convertAndSend("/topic/rooms/" + room.getId() + "/presence",
                             new PresenceEvent(online ? "ONLINE" : "OFFLINE", room.getId(), member.getId())));
         });
