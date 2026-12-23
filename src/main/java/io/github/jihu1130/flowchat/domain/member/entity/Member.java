@@ -4,7 +4,10 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -38,6 +41,16 @@ public class Member {
     @Column(length = 100)
     private String profileImage;
 
+    /**
+     * 권한. 기존 회원은 USER로 채워지도록 DB 기본값 지정
+     * (MySQL enum 타입은 기본값 없이 NOT NULL을 추가하면 첫 값으로 채워지므로 varchar로 저장)
+     */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @ColumnDefault("'USER'")
+    @Column(nullable = false, length = 10)
+    private Role role = Role.USER;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -61,6 +74,10 @@ public class Member {
     /** encodedPassword는 반드시 PasswordEncoder로 암호화한 값 */
     public void changePassword(String encodedPassword) {
         this.password = encodedPassword;
+    }
+
+    public void changeRole(Role role) {
+        this.role = role;
     }
 
     public void changeProfileImage(String fileName) {

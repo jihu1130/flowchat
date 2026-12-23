@@ -7,6 +7,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 ## 주요 기능
 
 - **회원가입 / 로그인** — Spring Security 폼 로그인, 비밀번호 bcrypt 암호화
+- **관리자 계정 자동 생성** — 앱 시작 시 `admin` 계정을 ADMIN 권한으로 생성 (비밀번호는 git에 올라가지 않는 `application-secret.yaml`의 `app.admin.password`에 설정, 없으면 생성 안 함. 이미 있으면 권한만 ADMIN으로)
 - **프로필** — 닉네임, 상태 메시지, 프로필 사진(파일 내용으로 이미지 검증), 비밀번호 변경
 - **친구** — 아이디 검색 → 요청 → 수락, 받은/보낸 요청 관리, 친구 삭제, 실시간 알림
 - **1:1 비공개 채팅** — 친구와 두 사람만 보는 방. 참여자가 아니면 REST·WebSocket 모두 차단
@@ -65,13 +66,17 @@ DB 비밀번호는 git에 올라가지 않는 별도 파일에 둡니다.
 cp src/main/resources/application-secret.example.yaml src/main/resources/application-secret.yaml
 ```
 
-`application-secret.yaml`을 열어 MySQL 계정 정보를 입력합니다.
+`application-secret.yaml`을 열어 MySQL 계정 정보와 관리자 계정 비밀번호를 입력합니다.
 
 ```yaml
 spring:
   datasource:
     username: root
     password: YOUR_DB_PASSWORD
+
+app:
+  admin:
+    password: YOUR_ADMIN_PASSWORD   # 앱 시작 시 admin 계정 자동 생성
 ```
 
 > `flowchat` 데이터베이스는 처음 실행할 때 자동으로 생성됩니다.
