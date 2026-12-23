@@ -30,6 +30,11 @@ public interface RoomMemberRepository extends JpaRepository<RoomMember, Long> {
     @Query("select rm.room.id, count(rm) from RoomMember rm where rm.room.id in :roomIds group by rm.room.id")
     List<Object[]> countByRoomIds(@Param("roomIds") Collection<Long> roomIds);
 
+    /** 새 메시지가 오면 이 방을 숨겼던 참여자 모두에게 다시 보이게 */
+    @Modifying
+    @Query("update RoomMember rm set rm.hidden = false where rm.room.id = :roomId and rm.hidden = true")
+    int unhideAll(@Param("roomId") Long roomId);
+
     @Modifying(clearAutomatically = true)
     @Query("delete from RoomMember rm where rm.room.id = :roomId")
     int deleteAllByRoomId(@Param("roomId") Long roomId);

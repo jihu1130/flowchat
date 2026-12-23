@@ -153,7 +153,8 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | DELETE | `/api/rooms/{roomId}/members/{memberId}` | 내보내기 (방장) |
 | POST | `/api/rooms` | 단체방 만들기 (공개/비공개, 친구 초대 함께) |
 | POST | `/api/rooms/direct` | 친구와 1:1 방 열기 |
-| DELETE | `/api/rooms/{roomId}` | 단체방 삭제(방장) / 1:1 방은 내 목록에서만 숨김 |
+| POST | `/api/rooms/{roomId}/hide` | 목록에서 숨기기 (X, 1:1·단체방 모두, 나에게만) |
+| DELETE | `/api/rooms/{roomId}` | 단체방 삭제 (방장) |
 | GET | `/api/rooms/{roomId}/messages?before=&after=&around=&size=` | 메시지 조회 (페이징, 특정 메시지 앞뒤) |
 | GET | `/api/rooms/{roomId}/messages/search?query=` | 방 안 메시지 검색 (글·파일 이름) |
 | PATCH / DELETE | `/api/rooms/{roomId}/messages/{messageId}` | 내 메시지 수정 / 모두에게서 삭제 |

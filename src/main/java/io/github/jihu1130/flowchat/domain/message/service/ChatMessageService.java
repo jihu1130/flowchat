@@ -11,6 +11,7 @@ import io.github.jihu1130.flowchat.domain.message.repository.ChatMessageReposito
 import io.github.jihu1130.flowchat.domain.message.repository.HiddenMessageRepository;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
 import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
+import io.github.jihu1130.flowchat.domain.room.repository.RoomMemberRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -36,6 +37,7 @@ public class ChatMessageService {
     private final MemberRepository memberRepository;
     private final AttachmentStorage attachmentStorage;
     private final HiddenMessageRepository hiddenMessageRepository;
+    private final RoomMemberRepository roomMemberRepository;
 
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 100;
@@ -133,6 +135,15 @@ public class ChatMessageService {
                 .toList();
     }
 
+    /** X로 숨겼던 사람들 목록에 방이 다시 보이게 (1:1 방: 두 사람, 단체방: 숨긴 참여자 전원) */
+    private void revealHidden(ChatRoom room) {
+        if (room.isDirect()) {
+            room.unhideAll();
+        } else {
+            roomMemberRepository.unhideAll(room.getId());
+        }
+    }
+
     private void checkPage(Long roomId, int size) {
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("size는 1~" + MAX_PAGE_SIZE + " 사이여야 합니다");
@@ -157,7 +168,7 @@ public class ChatMessageService {
         Member sender = memberRepository.findByUsername(username)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
 
-        room.unhideAll(); // 1:1 방을 숨겼던 사람에게도 새 메시지가 오면 다시 보이게 (단체방은 아무 일 없음)
+        revealHidden(room); // 방을 숨겼던 사람에게도 새 메시지가 오면 다시 보이게
         ChatMessage saved = chatMessageRepository.save(ChatMessage.create(room, sender, content));
         return MessageResponse.from(saved);
     }
@@ -179,7 +190,7 @@ public class ChatMessageService {
 
         Attachment attachment = attachmentStorage.save(file);
         try {
-            room.unhideAll(); // 숨긴 1:1 방도 새 메시지가 오면 다시 보이게
+            revealHidden(room); // 숨긴 방도 새 메시지가 오면 다시 보이게
             ChatMessage saved = chatMessageRepository.save(ChatMessage.createWithAttachment(room, sender, text, attachment));
             return MessageResponse.from(saved);
         } catch (RuntimeException e) {

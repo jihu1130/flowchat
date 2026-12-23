@@ -139,9 +139,12 @@ public class ChatRoomService {
             throw notFound(roomId);
         }
         List<String> added = List.of();
-        if (!roomMemberRepository.existsByRoomIdAndMemberId(roomId, me.getId())) {
+        var existing = roomMemberRepository.findByRoomIdAndMemberId(roomId, me.getId());
+        if (existing.isEmpty()) {
             roomMemberRepository.save(new RoomMember(room, me));
             added = List.of(me.getUsername());
+        } else if (existing.get().unhide()) {
+            added = List.of(me.getUsername()); // 숨겼던 방에 다시 참여 → 내 목록에 다시 보이게
         }
         return changed(room, me.getId(), added, null, me.getId());
     }
@@ -200,6 +203,35 @@ public class ChatRoomService {
         roomMemberRepository.delete(target);
         roomMemberRepository.flush();
         return changed(room, null, List.of(), removed, me.getId());
+    }
+
+    // ---------- 숨기기 (X 버튼) ----------
+
+    /** 숨긴 결과: 알림은 숨긴 사람에게만 (다른 탭 정리용) */
+    public record HiddenRoom(Long roomId, String username, Long actorId) {
+    }
+
+    /**
+     * 목록의 X: 1:1 방·단체방 모두 **내 목록에서만** 숨김. 방·메시지·참여는 그대로이고 다른 사람에게는 변화 없음
+     * (단체방은 참여자 수·읽음·온라인 표시도 그대로).
+     * 다시 보이는 때: 그 방에 새 메시지가 오면 / 1:1 방은 다시 열면 / 단체방은 다시 초대받거나 공개 방에 다시 참여하면.
+     * @throws NoSuchElementException 없는 방, 참여하지 않은 방 (404)
+     */
+    @Transactional
+    public HiddenRoom hide(Long roomId, String username) {
+        Member me = findMember(username);
+        ChatRoom room = findRoom(roomId);
+        if (room.isDirect()) {
+            if (!room.isDirectParticipant(me.getId())) {
+                throw notFound(roomId);
+            }
+            room.hideFor(me.getId());
+        } else {
+            RoomMember membership = roomMemberRepository.findByRoomIdAndMemberId(roomId, me.getId())
+                    .orElseThrow(() -> notFound(roomId));
+            membership.hide();
+        }
+        return new HiddenRoom(roomId, me.getUsername(), me.getId());
     }
 
     // ---------- 1:1 방 ----------
@@ -301,9 +333,12 @@ public class ChatRoomService {
             if (!friendService.areFriends(inviter.getId(), friend.getId())) {
                 throw new AccessDeniedException("친구만 초대할 수 있습니다: " + friend.getNickname());
             }
-            if (!roomMemberRepository.existsByRoomIdAndMemberId(room.getId(), friend.getId())) {
+            var existing = roomMemberRepository.findByRoomIdAndMemberId(room.getId(), friend.getId());
+            if (existing.isEmpty()) {
                 roomMemberRepository.save(new RoomMember(room, friend));
                 added.add(friend);
+            } else if (existing.get().unhide()) {
+                added.add(friend); // 이미 참여 중이지만 방을 숨겨 둔 친구 → 다시 초대받으면 목록에 다시 보이게
             }
         }
         return added;

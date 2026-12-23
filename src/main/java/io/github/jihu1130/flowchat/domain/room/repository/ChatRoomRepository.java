@@ -29,7 +29,7 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
             left join fetch r.memberA ma
             left join fetch r.memberB mb
             where (r.type = io.github.jihu1130.flowchat.domain.room.entity.ChatRoom.Type.GROUP
-                   and exists (select 1 from RoomMember rm where rm.room = r and rm.member.id = :memberId))
+                   and exists (select 1 from RoomMember rm where rm.room = r and rm.member.id = :memberId and rm.hidden = false))
                or (ma.id = :memberId and r.hiddenByA = false)
                or (mb.id = :memberId and r.hiddenByB = false)
             order by r.createdAt desc, r.id desc

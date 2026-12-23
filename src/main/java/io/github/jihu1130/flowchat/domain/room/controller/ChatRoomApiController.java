@@ -106,6 +106,17 @@ public class ChatRoomApiController {
     }
 
     /**
+     * 목록의 X: 1:1 방·단체방 모두 내 목록에서만 숨김 (다른 사람에게는 변화·알림 없음). 204.
+     * 나에게만 ROOM_REMOVED(actorId = 나) → 내 다른 탭에서도 목록에서 빠짐. 새 메시지가 오면 다시 보임
+     */
+    @PostMapping("/{roomId}/hide")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hide(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
+        var hidden = chatRoomService.hide(roomId, requireLogin(user));
+        notify(List.of(hidden.username()), RoomEvent.removed(roomId, hidden.actorId()));
+    }
+
+    /**
      * 친구와의 1:1 방 열기. 새로 만들면 201, 이미 있으면 200.
      * 새로 만든 경우 상대 목록에도 바로 나타나도록 상대에게만 알림
      */

@@ -276,4 +276,56 @@ class RoomMembershipTest {
         mvc.perform(get("/api/rooms/" + priv + "/presence").with(user("carol")))
                 .andExpect(status().isNotFound());
     }
+
+    // ---------- 숨기기 (X) ----------
+
+    @Test
+    @DisplayName("단체방 X: 내 목록에서만 빠지고 참여·인원·접근은 그대로, 다른 사람 목록에도 그대로")
+    void hideGroup() {
+        Long room = publicRoom("자유채팅");
+        chatRoomService.join(room, "bob");
+
+        var hidden = chatRoomService.hide(room, "bob");
+        assertThat(hidden.username()).isEqualTo("bob");
+
+        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).doesNotContain(room);
+        assertThat(chatRoomService.findAll("alice")).extracting(RoomResponse::id).contains(room);
+        assertThat(roomAccessService.canAccess(room, "bob")).isTrue();
+        assertThat(chatRoomService.members(room)).extracting(RoomMemberResponse::username).contains("bob");
+        assertThat(chatRoomService.findAll("alice").get(0).memberCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("숨긴 단체방은 새 메시지가 오거나, 다시 초대받거나, 공개 방에 다시 참여하면 다시 보인다")
+    void hiddenGroup_reappears() {
+        Long room = privateRoom("우리끼리");
+        chatRoomService.invite(room, "alice", List.of(bobId));
+
+        chatRoomService.hide(room, "bob");
+        chatMessageService.send("alice", new ChatSendRequest(room, "회의 언제?"));
+        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).contains(room);
+
+        chatRoomService.hide(room, "bob");
+        assertThat(chatRoomService.invite(room, "alice", List.of(bobId)).added()).containsExactly("bob"); // 다시 보이게 된 사람
+        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).contains(room);
+
+        Long pub = publicRoom("공개");
+        chatRoomService.join(pub, "carol");
+        chatRoomService.hide(pub, "carol");
+        chatRoomService.join(pub, "carol");
+        assertThat(chatRoomService.findAll("carol")).extracting(RoomResponse::id).contains(pub);
+    }
+
+    @Test
+    @DisplayName("API: POST /hide — 1:1 방·단체방 모두 204, 참여하지 않은 방은 404")
+    void hide_api() throws Exception {
+        Long room = privateRoom("우리끼리");
+        mvc.perform(post("/api/rooms/" + room + "/hide").with(user("alice"))).andExpect(status().isNoContent());
+        mvc.perform(post("/api/rooms/" + room + "/hide").with(user("carol"))).andExpect(status().isNotFound());
+
+        Long dm = chatRoomService.openDirect("alice", bobId).forMe().id();
+        mvc.perform(post("/api/rooms/" + dm + "/hide").with(user("bob"))).andExpect(status().isNoContent());
+        assertThat(chatRoomService.findAll("bob")).extracting(RoomResponse::id).doesNotContain(dm);
+        assertThat(chatRoomService.findAll("alice")).extracting(RoomResponse::id).contains(dm).doesNotContain(room); // alice는 room을 숨겼음
+    }
 }
