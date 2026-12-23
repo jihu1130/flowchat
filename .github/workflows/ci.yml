@@ -61,19 +61,25 @@ jobs:
           done
           echo "앱이 시작되지 않음"; exit 1
 
-      - name: 관리자로 로그인해서 /admin 열기
+      - name: 관리자로 로그인해서 채팅 화면·/admin 열기
         run: |
           set -e
+          base=http://localhost:8888
+          # 로그인 전: 소개 페이지(/)는 열리고, 채팅 화면은 로그인으로 보냄
+          test "$(curl -s -o /dev/null -w '%{http_code}' $base/)" = "200"
+          test "$(curl -s -o /dev/null -w '%{redirect_url}' $base/chat.html)" = "$base/login"
           jar=$(mktemp)
-          csrf=$(curl -fs -c "$jar" http://localhost:8888/login | grep -o 'name="_csrf"[^>]*value="[^"]*"' | sed 's/.*value="//;s/"//')
+          csrf=$(curl -fs -c "$jar" $base/login | grep -o 'name="_csrf"[^>]*value="[^"]*"' | sed 's/.*value="//;s/"//')
           location=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$jar" -c "$jar" \
             --data-urlencode "username=admin" --data-urlencode "password=change-me-admin" \
-            --data-urlencode "_csrf=$csrf" http://localhost:8888/login)
+            --data-urlencode "_csrf=$csrf" $base/login)
           echo "로그인 후 이동: $location"
-          test "$location" = "http://localhost:8888/"
-          curl -fs -b "$jar" http://localhost:8888/api/me | tee /dev/stderr | grep -q '"role":"ADMIN"'
-          test "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" http://localhost:8888/admin)" = "200"
-          echo "관리자 로그인 + /admin 확인 완료"
+          # 로그인하면 소개 페이지가 아니라 채팅 화면으로 (SecurityConfig.CHAT_PAGE)
+          test "$location" = "$base/chat.html"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" $base/chat.html)" = "200"
+          curl -fs -b "$jar" $base/api/me | tee /dev/stderr | grep -q '"role":"ADMIN"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" $base/admin)" = "200"
+          echo "소개 페이지 · 로그인 → 채팅 화면 · /admin 확인 완료"
 
       - name: 실패하면 로그 보기
         if: failure()
