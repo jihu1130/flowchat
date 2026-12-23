@@ -75,6 +75,13 @@ class ApiSecurityTest {
     }
 
     @Test
+    @DisplayName("짧은 주소 /chat: 로그인했으면 채팅 화면(/chat.html), 안 했으면 로그인 화면")
+    void chatShortcut() throws Exception {
+        mvc.perform(get("/chat")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
+        mvc.perform(get("/chat").with(user("owner"))).andExpect(status().isOk()).andExpect(forwardedUrl("/chat.html"));
+    }
+
+    @Test
     @DisplayName("가입한 계정으로 로그인하면 채팅 화면(/chat.html)으로 이동한다")
     void login_success() throws Exception {
         mvc.perform(formLogin("/login").user("owner").password("password123"))

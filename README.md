@@ -117,7 +117,7 @@ app:
 
 #### 개발용 옵션
 - `application-secret.yaml`에 `app.security.skip-login: true` → 로그인 화면 없이 접속 (로컬 전용)
-- `http://localhost:8888/?mock` → 서버 API 없이 가짜 데이터로 채팅 화면만 확인
+- `http://localhost:8888/chat.html?mock` → 서버 API 없이 가짜 데이터로 채팅 화면만 확인 (`/?mock`도 여기로 넘어감)
 
 ## 테스트
 
