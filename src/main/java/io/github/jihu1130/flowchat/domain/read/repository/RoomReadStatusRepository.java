@@ -13,6 +13,10 @@ public interface RoomReadStatusRepository extends JpaRepository<RoomReadStatus, 
 
     Optional<RoomReadStatus> findByMemberIdAndRoomId(Long memberId, Long roomId);
 
+    /** 방의 모든 읽음 위치 (읽음 표시용) */
+    @Query("select r from RoomReadStatus r join fetch r.member where r.room.id = :roomId")
+    List<RoomReadStatus> findByRoomIdWithMember(@Param("roomId") Long roomId);
+
     /**
      * 회원의 방별 안 읽은 메시지 수 (쿼리 1번).
      * 내가 참여한 방(단체방 참여자 + 내 1:1 방)에서, 남이 보낸 메시지 중

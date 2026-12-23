@@ -5,6 +5,7 @@ import io.github.jihu1130.flowchat.domain.member.service.MemberService;
 import io.github.jihu1130.flowchat.domain.message.dto.ChatSendRequest;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageResponse;
 import io.github.jihu1130.flowchat.domain.message.service.ChatMessageService;
+import io.github.jihu1130.flowchat.domain.read.dto.ReadPosition;
 import io.github.jihu1130.flowchat.domain.read.repository.RoomReadStatusRepository;
 import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
@@ -120,5 +121,24 @@ class ReadStatusServiceTest {
                 .isInstanceOf(NoSuchElementException.class);
         assertThatThrownBy(() -> readStatusService.markRead("alice", roomA, -1L))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("읽음 위치: 참여자 모두 나오고(안 읽었으면 0), 읽으면 앞으로만 이동한 위치를 돌려준다")
+    void readPositions() {
+        MessageResponse m1 = send("alice", roomA, "1");
+        MessageResponse m2 = send("alice", roomA, "2");
+
+        assertThat(readStatusService.readPositions(roomA))
+                .extracting(ReadPosition::lastReadMessageId).containsOnly(0L);
+
+        assertThat(readStatusService.markRead("bob", roomA, m2.id()).lastReadMessageId()).isEqualTo(m2.id());
+        assertThat(readStatusService.markRead("bob", roomA, m1.id()).lastReadMessageId()).isEqualTo(m2.id()); // 뒤로 안 감
+
+        Long bobId = memberService.getMe("bob").id();
+        assertThat(readStatusService.readPositions(roomA))
+                .hasSize(2)
+                .filteredOn(p -> p.memberId().equals(bobId)).singleElement()
+                .satisfies(p -> assertThat(p.lastReadMessageId()).isEqualTo(m2.id()));
     }
 }

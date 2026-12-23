@@ -50,6 +50,8 @@
     presenceVersion: -1, // 마지막으로 반영한 접속자 정보 버전
     unsubscribePresence: null,
     unsubscribeTyping: null,
+    reads: new Map(),    // 현재 방 참여자 memberId → 읽은 마지막 메시지 id (읽음 표시용)
+    unsubscribeReads: null,
     editing: null,       // 입력창에서 수정 중인 메시지 { id, roomId, original, draft }
     typers: new Map(),   // 입력 중인 다른 사람 memberId → { nickname, timer }
     typingSentAt: 0,     // 내가 마지막으로 "입력 중"을 보낸 시각 (0 = 안 보내는 중)
@@ -500,6 +502,7 @@
       if (state.currentRoom?.id === room.id) { state.currentRoom = room; setRoomHeader(room); }
       renderRooms();
       if (roomModalRoom?.id === room.id) loadRoomModal();
+      if (state.currentRoom?.id === room.id) loadReads(room);
     } else if (e.type === 'ROOM_DELETED') {
       const room = state.rooms.find((r) => r.id === e.roomId);
       const wasHere = state.currentRoom?.id === e.roomId;
@@ -905,6 +908,7 @@
     state.messages[i] = m;
     const el = messageEl(m.id);
     el?.querySelector('.row')?.replaceWith(buildRow(m));
+    scheduleReadMarkers();
   }
 
   /** 말풍선 자리에서 바로 수정 (Enter 저장, Shift+Enter 줄바꿈, Esc 취소) */
@@ -1062,6 +1066,7 @@
     status.textContent = historyStatusText();
     els.messages.append(status);
     state.messages.forEach(appendMessage);
+    scheduleReadMarkers();
   }
 
   function updateHistoryStatus() {
@@ -1157,6 +1162,9 @@
 
   function resetMembers() {
     resetTyping();
+    state.unsubscribeReads?.();
+    state.unsubscribeReads = null;
+    state.reads = new Map();
     state.unsubscribePresence?.();
     state.unsubscribePresence = null;
     state.presenceVersion = -1;
@@ -1213,6 +1221,7 @@
       // 접속자 알림을 먼저 구독해야, 내가 방 메시지를 구독하며 생기는 변화도 놓치지 않음
       state.unsubscribePresence = state.socket.subscribePresence(room.id, applyPresence);
       state.unsubscribeTyping = state.socket.subscribeTyping(room.id, applyTyping);
+      state.unsubscribeReads = state.socket.subscribeReads(room.id, applyRead);
       state.unsubscribe = state.socket.subscribe(room.id, (m) => {
         // 수정/삭제 알림 (새 메시지에는 type이 없음)
         if (m.type === 'MESSAGE_DELETED') {
@@ -1229,13 +1238,76 @@
         state.messages.push(m);
         if (state.messages.length === 1) renderMessages(); // 첫 메시지: 빈 안내 문구 대신 목록 그리기
         else appendMessage(m);
+        scheduleReadMarkers();
         if (nearBottom || isMine(m)) scrollToBottom();
         markCurrentRoomRead(); // 보고 있는 방에 온 메시지는 바로 읽음
       });
     }
+    loadReads(room);
     // 현재 접속자 목록 (그사이 온 알림이 더 최신이면 version 비교로 무시됨)
     api.getOnline(room.id).then(applyPresence).catch((err) => console.error(err));
     els.msgInput.focus();
+  }
+
+  // ---------- 읽음 표시 ----------
+  // 1:1 방: 상대가 읽은 내 메시지 중 가장 최근 것 아래에 "읽음" (인스타그램처럼)
+  // 단체방: 내 메시지마다 아직 안 읽은 사람 수 (카카오톡처럼, 모두 읽으면 사라짐)
+  async function loadReads(room) {
+    try {
+      const list = await api.getReads(room.id);
+      if (state.currentRoom?.id !== room.id) return;
+      state.reads = new Map(list.map((p) => [p.memberId, p.lastReadMessageId]));
+      scheduleReadMarkers();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  function applyRead(p) {
+    if (p.roomId !== state.currentRoom?.id) return;
+    if ((state.reads.get(p.memberId) || 0) >= p.lastReadMessageId) return; // 읽은 위치는 앞으로만
+    state.reads.set(p.memberId, p.lastReadMessageId);
+    scheduleReadMarkers();
+  }
+
+  let readMarkersQueued = false;
+  /** 메시지를 여러 개 그릴 때 한 번만 계산하도록 다음 그리기 직전으로 미룸 */
+  function scheduleReadMarkers() {
+    if (readMarkersQueued) return;
+    readMarkersQueued = true;
+    requestAnimationFrame(() => { readMarkersQueued = false; renderReadMarkers(); });
+  }
+
+  function renderReadMarkers() {
+    const room = state.currentRoom;
+    els.messages.querySelectorAll('.read-receipt, .unread-count').forEach((e) => e.remove());
+    if (!room || !state.me || state.reads.size === 0) return;
+    const mine = state.messages.filter((m) => isMine(m) && !m.deleted);
+
+    if (isDirect(room)) {
+      const partnerRead = state.reads.get(room.partner?.id) || 0;
+      const last = [...mine].reverse().find((m) => m.id <= partnerRead);
+      const body = last && messageEl(last.id)?.querySelector('.msg-body');
+      if (body) {
+        const tag = document.createElement('div');
+        tag.className = 'read-receipt';
+        tag.textContent = '읽음';
+        body.append(tag);
+      }
+      return;
+    }
+
+    const others = [...state.reads.entries()].filter(([id]) => id !== myId()).map(([, read]) => read);
+    for (const m of mine) {
+      const unread = others.filter((read) => read < m.id).length;
+      const time = unread > 0 && messageEl(m.id)?.querySelector('.row .time');
+      if (!time) continue;
+      const badge = document.createElement('span');
+      badge.className = 'unread-count';
+      badge.textContent = String(unread);
+      badge.title = `${unread}명이 아직 안 읽었어요`;
+      time.before(badge);
+    }
   }
 
   // ---------- 입력 중 표시 ----------

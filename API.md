@@ -107,6 +107,13 @@
 `PUT /api/rooms/{roomId}/read` 요청: `{ "messageId": 42 }` → `204`
 - 이 방에서 `messageId`까지 읽었다고 저장. 읽은 위치는 앞으로만 이동 (더 작은 id를 보내도 무시)
 - 프론트는 방에 들어갈 때와, 보고 있는 방에 새 메시지가 올 때(탭이 화면에 보일 때만) 호출
+- 읽은 위치가 저장되면 그 방 구독자에게 `/topic/rooms/{roomId}/reads` 로 `{ "roomId", "memberId", "lastReadMessageId" }`
+
+### 읽음 표시
+`GET /api/rooms/{roomId}/reads` → 참여자 모두의 읽은 위치 `[{ "roomId": 1, "memberId": 5, "lastReadMessageId": 42 }]` (안 읽었으면 0)
+- 1:1 방: 상대가 읽은 내 메시지 중 가장 최근 것 아래에 "읽음"
+- 단체방: 내 메시지마다 아직 안 읽은 사람 수 (모두 읽으면 사라짐)
+- 방에 들어갈 수 있는 사람만 (비공개·1:1 방 바깥 사람은 404)
 
 ### 메시지 불러오기 (페이징)
 `GET /api/rooms/{roomId}/messages?before={messageId}&size={n}`
@@ -189,6 +196,7 @@
 | SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 방 접속자 변경 알림 (입장/퇴장) — 1:1 방은 참여자만 |
 | SEND | `/app/chat.typing` | 입력 중 알림 `{"roomId":1,"typing":true}` — 입력하는 동안 3초마다, 멈추거나 전송하면 `typing:false` |
 | SUBSCRIBE | `/user/queue/account` | 나에게만: 정지/권한 변경으로 로그아웃됨 `{ "type": "SIGNED_OUT", "reason" }` |
+| SUBSCRIBE | `/topic/rooms/{roomId}/reads` | 누가 어디까지 읽었는지 `{ "roomId", "memberId", "lastReadMessageId" }` — 참여자만 |
 | SUBSCRIBE | `/topic/rooms/{roomId}/typing` | `{"roomId":1,"memberId":7,"nickname":"민수","typing":true}` — 5초간 소식 없으면 멈춘 것으로 간주. 1:1 방은 참여자만 |
 | SUBSCRIBE | `/user/queue/rooms` | **나에게만**: 내 목록의 방 생김/삭제/나감, 참여자 변경, 새 메시지 알림 (참여한 방만) |
 | SUBSCRIBE | `/user/queue/friends` | **나에게만**: 친구 알림 |

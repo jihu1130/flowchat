@@ -240,4 +240,16 @@ class RoomMembershipTest {
         mvc.perform(post("/api/rooms/" + room + "/join").with(user("carol"))).andExpect(status().isNotFound());
         mvc.perform(delete("/api/rooms/" + room + "/members/" + bobId).with(user("carol"))).andExpect(status().isNotFound());
     }
+
+    @Test
+    @DisplayName("API: 읽음 위치는 참여자만 볼 수 있다 (비공개 방 바깥 사람은 404)")
+    void reads_api() throws Exception {
+        Long room = privateRoom("우리끼리");
+        chatRoomService.invite(room, "alice", List.of(bobId));
+        mvc.perform(get("/api/rooms/" + room + "/reads").with(user("bob")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/api/rooms/" + room + "/reads").with(user("carol")))
+                .andExpect(status().isNotFound());
+    }
 }

@@ -20,6 +20,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
 - **관리자 페이지 (`/admin`)** — 관리자만 접속. 통계, 회원 목록(10명씩 페이지), 비슷한 아이디·닉네임 검색, 관리자 지정/해제, 계정 정지(즉시 로그아웃·로그인 차단). 공개 방은 참여 없이 열람·메시지 삭제·방 삭제 가능 (비공개 방과 남의 1:1 방은 관리자도 볼 수 없음)
 - **입력 중 표시** — 같은 방 사람이 입력하면 "OO님이 입력 중..." 표시 (저장하지 않음, 5초간 소식 없으면 사라짐)
+- **읽음 표시** — 1:1 방은 상대가 읽은 내 마지막 메시지 아래 "읽음", 단체방은 내 메시지마다 아직 안 읽은 사람 수 (실시간)
 - **안 읽은 메시지 수** — 방 목록에 숫자 배지, 브라우저 탭 제목에 전체 개수, 실시간 갱신
 - **아이디 검색 순서** — 친구 검색·관리자 검색 모두 같음 → 앞부분 → 포함 → 오타 허용 순 (예: `abcd`는 `abc`로도, `abd`로도 찾음 — 더 비슷한 아이디가 먼저)
 - **보낸 사람 위조 방지** — 메시지의 보낸 사람은 클라이언트 값이 아닌 로그인 정보로 결정, 브로커 경로 직접 전송 차단
@@ -158,6 +159,7 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | POST | `/api/rooms/{roomId}/messages/attachments` | 사진·파일 보내기 (multipart `file`, 선택 `content`) |
 | GET | `/api/rooms/{roomId}/messages/{messageId}/attachment` | 첨부 열기/내려받기 (`?download=true`) |
 | PUT | `/api/rooms/{roomId}/read` | 읽음 처리 |
+| GET | `/api/rooms/{roomId}/reads` | 참여자별 읽은 위치 (읽음 표시) |
 | GET | `/api/rooms/{roomId}/online` | 방 접속자 |
 | STOMP SEND | `/app/chat.send` | 메시지 보내기 |
 | STOMP SUBSCRIBE | `/topic/rooms/{roomId}` | 방의 새 메시지 |

@@ -101,6 +101,8 @@
     markRead: (roomId, messageId) => request('PUT', `/api/rooms/${roomId}/read`, { messageId }),
     /** 방 접속자 { roomId, version, members:[{id,nickname}] } */
     getOnline: (roomId) => request('GET', `/api/rooms/${roomId}/online`),
+    /** 참여자별 읽은 위치 [{ roomId, memberId, lastReadMessageId }] */
+    getReads: (roomId) => request('GET', `/api/rooms/${roomId}/reads`),
 
     /** STOMP 연결. handlers: { onConnect, onDisconnect } */
     connect(handlers) {
@@ -130,6 +132,8 @@
         subscribePresence: (roomId, onPresence) => sub(`/topic/rooms/${roomId}/presence`, onPresence),
         /** 방에서 누가 입력 중인지 */
         subscribeTyping: (roomId, onTyping) => sub(`/topic/rooms/${roomId}/typing`, onTyping),
+        /** 누가 어디까지 읽었는지 바뀔 때 */
+        subscribeReads: (roomId, onRead) => sub(`/topic/rooms/${roomId}/reads`, onRead),
         sendTyping(roomId, typing) {
           if (client.connected) client.publish({ destination: '/app/chat.typing', body: JSON.stringify({ roomId, typing }) });
         },
@@ -305,6 +309,7 @@
       if (room) room.unreadCount = 0;
       return delay(null);
     },
+    getReads: () => delay([]),
     getOnline: (roomId) => delay({
       roomId, version: 1,
       members: [{ id: MOCK_ME, nickname: db.me.nickname }, { id: 7, nickname: '민수' }],
@@ -325,6 +330,7 @@
         subscribeAccount: () => () => {},
         subscribePresence: () => () => {}, // mock: 접속자 변화 없음
         subscribeTyping: () => () => {}, // mock: 입력 중 알림 없음
+        subscribeReads: () => () => {},
         sendTyping() {},
         send(message) {
           const saved = {

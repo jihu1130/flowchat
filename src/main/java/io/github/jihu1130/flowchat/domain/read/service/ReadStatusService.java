@@ -11,7 +11,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.github.jihu1130.flowchat.domain.read.dto.ReadPosition;
+
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
@@ -40,7 +43,7 @@ public class ReadStatusService {
      * @throws NoSuchElementException 없는 방
      */
     @Transactional
-    public void markRead(String username, Long roomId, Long messageId) {
+    public ReadPosition markRead(String username, Long roomId, Long messageId) {
         if (messageId == null || messageId < 0) {
             throw new IllegalArgumentException("messageId가 올바르지 않습니다");
         }
@@ -50,10 +53,28 @@ public class ReadStatusService {
                         : roomMemberRepository.existsByRoomIdAndMemberId(r.getId(), member.getId()))
                 .orElseThrow(() -> new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId));
 
-        readStatusRepository.findByMemberIdAndRoomId(member.getId(), roomId)
-                .ifPresentOrElse(
-                        status -> status.readUpTo(messageId),
-                        () -> readStatusRepository.save(RoomReadStatus.create(member, room, messageId)));
+        RoomReadStatus status = readStatusRepository.findByMemberIdAndRoomId(member.getId(), roomId)
+                .map(s -> { s.readUpTo(messageId); return s; })
+                .orElseGet(() -> readStatusRepository.save(RoomReadStatus.create(member, room, messageId)));
+        return new ReadPosition(roomId, member.getId(), status.getLastReadMessageId());
+    }
+
+    /**
+     * 방 참여자 모두의 읽음 위치 (아직 안 읽은 사람은 0). 방 접근 권한은 컨트롤러에서 먼저 확인.
+     * 프론트는 이걸로 내 메시지 옆 "읽음"(1:1) / 안 읽은 사람 수(단체방)를 그림
+     */
+    public List<ReadPosition> readPositions(Long roomId) {
+        ChatRoom room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId));
+        Map<Long, Long> read = new HashMap<>();
+        readStatusRepository.findByRoomIdWithMember(roomId)
+                .forEach(r -> read.put(r.getMember().getId(), r.getLastReadMessageId()));
+        List<Long> participants = room.isDirect()
+                ? List.of(room.getMemberA().getId(), room.getMemberB().getId())
+                : roomMemberRepository.findByRoomIdWithMember(roomId).stream().map(rm -> rm.getMember().getId()).toList();
+        return participants.stream()
+                .map(id -> new ReadPosition(roomId, id, read.getOrDefault(id, 0L)))
+                .toList();
     }
 
     private Member findMember(String username) {
