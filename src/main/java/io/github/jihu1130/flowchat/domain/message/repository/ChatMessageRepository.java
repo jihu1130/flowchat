@@ -84,6 +84,12 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     @Query("select m.attachment.storedName from ChatMessage m where m.room.id = :roomId and m.attachment.storedName is not null")
     List<String> findAttachmentNamesByRoomId(@Param("roomId") Long roomId);
 
+    /** 방 삭제 전에 그 방 메시지들의 멘션 기록 삭제 (message_mention이 메시지를 참조하므로 메시지보다 먼저) */
+    @Modifying(clearAutomatically = true)
+    @Query(value = "delete from message_mention where message_id in (select id from chat_message where room_id = :roomId)",
+            nativeQuery = true)
+    int deleteMentionsByRoomId(@Param("roomId") Long roomId);
+
     /** 방 삭제 전에 그 방의 메시지를 한 번의 delete 쿼리로 모두 삭제 */
     @Modifying(clearAutomatically = true)
     @Query("delete from ChatMessage m where m.room.id = :roomId")

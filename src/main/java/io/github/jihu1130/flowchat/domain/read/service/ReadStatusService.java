@@ -38,6 +38,16 @@ public class ReadStatusService {
         return result;
     }
 
+    /** 방별로 나를 멘션한 안 읽은 메시지 수 (없는 방은 빠짐) */
+    public Map<Long, Long> unreadMentionCounts(String username) {
+        Member member = findMember(username);
+        Map<Long, Long> result = new HashMap<>();
+        for (Object[] row : readStatusRepository.countUnreadMentionsByRoom(member.getId())) {
+            result.put((Long) row[0], (Long) row[1]);
+        }
+        return result;
+    }
+
     /**
      * messageId까지 읽음 처리. 처음이면 기록을 만들고, 있으면 앞으로만 이동.
      * @throws NoSuchElementException 없는 방

@@ -78,14 +78,16 @@ public class ChatRoomService {
         return rooms.stream().map(r -> RoomResponse.from(r, counts.getOrDefault(r.getId(), 0L))).toList();
     }
 
-    /** 내 채팅 목록: 참여한 단체방 + 내 1:1 방 + 방별 안 읽은 메시지 수 */
+    /** 내 채팅 목록: 참여한 단체방 + 내 1:1 방 + 방별 안 읽은 메시지 수·나를 멘션한 안 읽은 메시지 수 */
     public List<RoomResponse> findAll(String username) {
         Member me = findMember(username);
         List<ChatRoom> rooms = chatRoomRepository.findMine(me.getId());
         Map<Long, Long> unread = readStatusService.unreadCounts(username);
+        Map<Long, Long> mentions = readStatusService.unreadMentionCounts(username);
         Map<Long, Long> counts = memberCounts(rooms);
         return rooms.stream()
-                .map(r -> RoomResponse.from(r, me.getId(), counts.getOrDefault(r.getId(), 0L), unread.getOrDefault(r.getId(), 0L)))
+                .map(r -> RoomResponse.from(r, me.getId(), counts.getOrDefault(r.getId(), 0L),
+                        unread.getOrDefault(r.getId(), 0L), mentions.getOrDefault(r.getId(), 0L)))
                 .toList();
     }
 
@@ -308,10 +310,11 @@ public class ChatRoomService {
 
     // ---------- 내부 ----------
 
-    /** 방과 딸린 기록 모두 삭제 (외래키 순서: 숨김 → 메시지 → 읽음 → 참여자 → 방) */
+    /** 방과 딸린 기록 모두 삭제 (외래키 순서: 숨김 → 멘션 → 메시지 → 읽음 → 참여자 → 방) */
     private void deleteRoomData(Long roomId) {
         attachmentStorage.deleteAfterCommit(chatMessageRepository.findAttachmentNamesByRoomId(roomId));
         hiddenMessageRepository.deleteAllByRoomId(roomId);
+        chatMessageRepository.deleteMentionsByRoomId(roomId);
         chatMessageRepository.deleteAllByRoomId(roomId);
         readStatusRepository.deleteAllByRoomId(roomId);
         roomMemberRepository.deleteAllByRoomId(roomId);

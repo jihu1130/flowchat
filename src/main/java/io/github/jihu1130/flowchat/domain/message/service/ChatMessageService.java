@@ -23,7 +23,9 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.NoSuchElementException;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -135,6 +137,24 @@ public class ChatMessageService {
                 .toList();
     }
 
+    /**
+     * 글의 @아이디 중 실제로 멘션할 회원: 그 방 참여자(1:1 방은 두 사람, 단체방은 참여자)이고 보낸 사람 본인이 아닌 사람.
+     * 참여자가 아닌 아이디는 무시 (다른 방 사람에게 알림이 가지 않게)
+     */
+    private List<Member> resolveMentions(ChatRoom room, Member sender, String content) {
+        Set<String> names = MentionParser.usernames(content);
+        if (names.isEmpty()) {
+            return List.of();
+        }
+        List<Member> participants = room.isDirect()
+                ? List.of(room.getMemberA(), room.getMemberB())
+                : roomMemberRepository.findByRoomIdWithMember(room.getId()).stream().map(rm -> rm.getMember()).toList();
+        return participants.stream()
+                .filter(m -> !m.getId().equals(sender.getId()))
+                .filter(m -> names.contains(m.getUsername().toLowerCase(Locale.ROOT)))
+                .toList();
+    }
+
     /** X로 숨겼던 사람들 목록에 방이 다시 보이게 (1:1 방: 두 사람, 단체방: 숨긴 참여자 전원) */
     private void revealHidden(ChatRoom room) {
         if (room.isDirect()) {
@@ -169,7 +189,9 @@ public class ChatMessageService {
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
 
         revealHidden(room); // 방을 숨겼던 사람에게도 새 메시지가 오면 다시 보이게
-        ChatMessage saved = chatMessageRepository.save(ChatMessage.create(room, sender, content));
+        ChatMessage message = ChatMessage.create(room, sender, content);
+        message.replaceMentions(resolveMentions(room, sender, content));
+        ChatMessage saved = chatMessageRepository.save(message);
         return MessageResponse.from(saved);
     }
 
@@ -191,7 +213,9 @@ public class ChatMessageService {
         Attachment attachment = attachmentStorage.save(file);
         try {
             revealHidden(room); // 숨긴 방도 새 메시지가 오면 다시 보이게
-            ChatMessage saved = chatMessageRepository.save(ChatMessage.createWithAttachment(room, sender, text, attachment));
+            ChatMessage message = ChatMessage.createWithAttachment(room, sender, text, attachment);
+            message.replaceMentions(resolveMentions(room, sender, text)); // 설명 글의 멘션
+            ChatMessage saved = chatMessageRepository.save(message);
             return MessageResponse.from(saved);
         } catch (RuntimeException e) {
             attachmentStorage.delete(attachment.getStoredName()); // DB 저장 실패 시 파일도 정리
@@ -217,7 +241,9 @@ public class ChatMessageService {
     @Transactional
     public MessageResponse edit(String username, Long roomId, Long messageId, String newContent) {
         ChatMessage message = findMine(username, roomId, messageId);
-        message.edit(validContent(newContent));
+        String content = validContent(newContent);
+        message.edit(content);
+        message.replaceMentions(resolveMentions(message.getRoom(), message.getSender(), content)); // 고친 글 기준으로 다시
         return MessageResponse.from(message);
     }
 

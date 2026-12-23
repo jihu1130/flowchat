@@ -181,6 +181,18 @@
   - IMAGE는 `inline`(화면 표시), FILE과 `?download=true`는 `attachment`(다운로드, `application/octet-stream`)
 - 파일 메시지는 수정 불가 (400). 삭제하면 서버의 파일도 지움. 방을 삭제하면 그 방의 파일도 모두 지움
 
+### 멘션 (@아이디)
+- 메시지 글(파일 메시지는 설명 글)에 `@아이디`를 쓰면 멘션. 따로 보낼 값은 없고 서버가 글에서 찾음
+  - 아이디 규칙과 같음: 영문·숫자·`_`·`.` 4~20자, 대소문자 무시. 닉네임은 겹칠 수 있어서 **아이디**로 멘션
+  - 앞에 글자가 붙으면 멘션 아님 (`a@b.com` 무시), 문장 끝 마침표는 뺌 (`@alice.` → alice)
+  - **그 방 참여자만** 멘션됨 (1:1 방은 상대, 단체방은 참여자). 나 자신, 참여자가 아닌 아이디, 없는 아이디는 무시
+- 메시지 응답의 `mentions`: `[{ "id": 5, "username": "minsu", "nickname": "민수" }]` (없으면 `[]`)
+  - 프론트는 글 속 `@minsu`를 `@민수`처럼 바꿔 보여 주거나 강조하면 됨. 내가 멘션된 메시지는 따로 강조
+- 새 메시지 알림 `MESSAGE_CREATED`에 `mentionedIds: [5]` → 내 id가 있으면 "나를 멘션했어요" 표시·알림
+- 방 목록의 `mentionCount`: 그 방에서 나를 멘션한 **안 읽은** 메시지 수 (읽으면 0, 삭제·나에게서 삭제한 메시지는 빠짐)
+- 메시지를 고치면 고친 글 기준으로 멘션을 다시 계산 (`MESSAGE_UPDATED`의 메시지에 새 `mentions`), 삭제하면 멘션도 사라짐
+- 자동완성 후보는 `GET /api/rooms/{roomId}/members` (참여자 목록)
+
 ### 메시지 수정 / 삭제 (내가 보낸 메시지만, 관리자는 공개 방 메시지 삭제 가능)
 - `PATCH /api/rooms/{roomId}/messages/{messageId}` 요청: `{ "content": "고친 내용" }` → 바뀐 메시지
   - 1~1000자, 앞뒤 공백 제거. 삭제된 메시지는 수정 불가 (400)
@@ -258,7 +270,7 @@
   { "type": "ROOM_DELETED", "roomId": 5, "room": null }
   { "type": "ROOM_REMOVED", "roomId": 5 }                                  ← 내가 나갔거나 내보내짐
   { "type": "MEMBERS_CHANGED", "roomId": 5, "memberCount": 4, "ownerId": 3 }
-  { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3 }
+  { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3, "mentionedIds": [7] }
   ```
   `MESSAGE_CREATED`는 내용 없이 "어느 방에 누가 보냈는지"만 알려 줌 → 보고 있지 않은 방의 안 읽은 수를 1 올리는 데 사용
 - 친구 알림 (`/user/queue/friends`): `{ "type": "...", "member": { ...상대 MemberSummary... } }`

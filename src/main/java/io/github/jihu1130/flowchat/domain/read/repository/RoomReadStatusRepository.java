@@ -41,6 +41,23 @@ public interface RoomReadStatusRepository extends JpaRepository<RoomReadStatus, 
             """)
     List<Object[]> countUnreadByRoom(@Param("memberId") Long memberId);
 
+    /**
+     * 방별로 나를 멘션한 안 읽은 메시지 수: [roomId, count]. 멘션은 참여자에게만 생기므로 방 참여 확인은 생략.
+     * 삭제됐거나 내가 "나에게서 삭제"한 메시지는 빼고 셈
+     */
+    @Query("""
+            select m.room.id, count(m)
+            from ChatMessage m
+            join m.mentions mm
+            left join RoomReadStatus r on r.room = m.room and r.member.id = :memberId
+            where mm.id = :memberId
+              and m.deleted = false
+              and not exists (select 1 from HiddenMessage h where h.message = m and h.member.id = :memberId)
+              and m.id > coalesce(r.lastReadMessageId, 0)
+            group by m.room.id
+            """)
+    List<Object[]> countUnreadMentionsByRoom(@Param("memberId") Long memberId);
+
     /** 방 삭제 시 그 방의 읽음 기록 삭제 */
     @Modifying(clearAutomatically = true)
     @Query("delete from RoomReadStatus r where r.room.id = :roomId")

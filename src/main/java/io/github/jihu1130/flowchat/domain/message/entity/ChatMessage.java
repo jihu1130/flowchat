@@ -6,9 +6,13 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "chat_message",
@@ -49,6 +53,17 @@ public class ChatMessage {
     /** 첨부 파일 (없으면 null). content는 첨부와 함께 보낸 설명 글 (없으면 빈 문자열) */
     @Embedded
     private Attachment attachment;
+
+    /**
+     * 이 메시지에서 멘션(@아이디)된 회원들 (그 방 참여자만, 보낸 사람 제외). message_mention 표에 저장.
+     * 여러 메시지를 한꺼번에 그릴 때 회원을 메시지마다 따로 조회하지 않도록 묶어서 가져옴(BatchSize)
+     */
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "message_mention",
+            joinColumns = @JoinColumn(name = "message_id"),
+            inverseJoinColumns = @JoinColumn(name = "member_id"))
+    @BatchSize(size = 100)
+    private Set<Member> mentions = new LinkedHashSet<>();
 
     private ChatMessage(ChatRoom room, Member sender, String content) {
         this.room = room;
@@ -95,6 +110,17 @@ public class ChatMessage {
         this.deleted = true;
         this.content = "";
         this.attachment = null;
+        this.mentions.clear();
         return stored;
+    }
+
+    /** 멘션된 회원을 새로 정함 (보낼 때, 수정할 때) */
+    public void replaceMentions(Collection<Member> members) {
+        this.mentions.clear();
+        this.mentions.addAll(members);
+    }
+
+    public boolean mentions(Long memberId) {
+        return mentions.stream().anyMatch(m -> m.getId().equals(memberId));
     }
 }
