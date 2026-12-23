@@ -233,7 +233,7 @@ public class ChatMessageService {
     }
 
     /**
-     * 내 메시지 수정.
+     * 내 메시지 수정. 고치면 멘션을 다시 계산하고, 이 메시지를 "나에게서 삭제"했던 사람에게도 다시 보이게 됨.
      * @throws NoSuchElementException 없는 메시지 / 다른 방의 메시지 (404)
      * @throws AccessDeniedException  내가 보낸 메시지가 아님 (403)
      * @throws IllegalArgumentException 빈 내용, 1000자 초과, 삭제된 메시지 (400)
@@ -244,6 +244,8 @@ public class ChatMessageService {
         String content = validContent(newContent);
         message.edit(content);
         message.replaceMentions(resolveMentions(message.getRoom(), message.getSender(), content)); // 고친 글 기준으로 다시
+        // 고친 글은 새 내용이므로, 이 메시지를 "나에게서 삭제"했던 사람에게도 다시 보이게
+        hiddenMessageRepository.deleteAllByMessageId(message.getId());
         return MessageResponse.from(message);
     }
 

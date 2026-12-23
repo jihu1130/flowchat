@@ -128,6 +128,27 @@ class MessageEditDeleteTest {
     }
 
     @Test
+    @DisplayName("나에게서 삭제한 메시지도 보낸 사람이 수정하면 다시 보인다 (안 읽은 수에도 다시 들어감)")
+    void hideForMe_revealedOnEdit() {
+        MessageResponse m = send("alice", roomId, "처음 글");
+        chatMessageService.hideForMe("bob", roomId, m.id());
+        chatMessageService.hideForMe("carol", roomId, m.id());
+        assertThat(chatMessageService.findByRoom(roomId, null, 50, "bob")).isEmpty();
+        assertThat(readStatusService.unreadCounts("bob")).doesNotContainKey(roomId);
+
+        chatMessageService.edit("alice", roomId, m.id(), "고친 글");
+
+        assertThat(chatMessageService.findByRoom(roomId, null, 50, "bob"))
+                .extracting(MessageResponse::content).containsExactly("고친 글");
+        assertThat(chatMessageService.findByRoom(roomId, null, 50, "carol")).hasSize(1);
+        assertThat(readStatusService.unreadCounts("bob")).containsEntry(roomId, 1L);
+
+        // 다시 숨길 수도 있음
+        chatMessageService.hideForMe("bob", roomId, m.id());
+        assertThat(chatMessageService.findByRoom(roomId, null, 50, "bob")).isEmpty();
+    }
+
+    @Test
     @DisplayName("API: 나에게서 삭제 204, 남의 1:1 방 메시지는 404, 방을 지우면 숨김 기록도 같이 지워진다")
     void hideForMe_api() throws Exception {
         MessageResponse m = send("alice", roomId, "공개 방 메시지");
