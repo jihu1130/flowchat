@@ -2,6 +2,7 @@ package io.github.jihu1130.flowchat.domain.admin.controller;
 
 import io.github.jihu1130.flowchat.domain.admin.service.AdminService;
 import io.github.jihu1130.flowchat.domain.admin.SessionKicker;
+import io.github.jihu1130.flowchat.domain.admin.dto.AdminMemberPage;
 import io.github.jihu1130.flowchat.domain.admin.dto.AdminMemberResponse;
 import io.github.jihu1130.flowchat.domain.admin.dto.AdminStatsResponse;
 import io.github.jihu1130.flowchat.domain.admin.dto.RoleChangeRequest;
@@ -11,8 +12,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 /** 관리자 전용 API (/api/admin/** 는 SecurityConfig에서 ROLE_ADMIN만 허용) */
 @RestController
@@ -28,10 +27,12 @@ public class AdminApiController {
         return adminService.stats(name(user));
     }
 
+    /** 회원 목록 10명씩. page는 0부터, query가 있으면 비슷한 순 */
     @GetMapping("/members")
-    public List<AdminMemberResponse> members(@RequestParam(name = "query", required = false) String query,
-                                             @AuthenticationPrincipal UserDetails user) {
-        return adminService.members(name(user), query);
+    public AdminMemberPage members(@RequestParam(name = "query", required = false) String query,
+                                   @RequestParam(name = "page", defaultValue = "0") int page,
+                                   @AuthenticationPrincipal UserDetails user) {
+        return adminService.members(name(user), query, page);
     }
 
     /** 권한 변경 → 대상은 다시 로그인해야 새 권한이 적용되므로 세션을 끊음 */

@@ -1,9 +1,11 @@
 package io.github.jihu1130.flowchat.domain.friend;
 
+import io.github.jihu1130.flowchat.domain.friend.dto.FriendDtos.MemberSearchResponse;
 import io.github.jihu1130.flowchat.domain.friend.dto.FriendDtos.Relation;
 import io.github.jihu1130.flowchat.domain.friend.service.FriendService;
 import io.github.jihu1130.flowchat.domain.member.dto.MemberSummary;
 import io.github.jihu1130.flowchat.domain.member.dto.SignupRequest;
+import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.member.service.MemberService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +26,7 @@ class FriendServiceTest {
 
     @Autowired FriendService friendService;
     @Autowired MemberService memberService;
+    @Autowired MemberRepository memberRepository;
 
     @BeforeEach
     void setUp() {
@@ -128,20 +131,53 @@ class FriendServiceTest {
         assertThat(friendService.friends("bob")).isEmpty();
     }
 
+    /** 검색 결과 중 해당 아이디의 관계 */
+    private Relation relationOf(String me, String target) {
+        return friendService.search(me, target).stream()
+                .filter(r -> r.member().username().equals(target))
+                .findFirst().orElseThrow().relation();
+    }
+
     @Test
     @DisplayName("검색 결과에 나와의 관계가 표시된다")
     void search_relation() {
-        assertThat(friendService.search("alice", "alice").relation()).isEqualTo(Relation.ME);
-        assertThat(friendService.search("alice", "bob").relation()).isEqualTo(Relation.NONE);
+        assertThat(relationOf("alice", "alice")).isEqualTo(Relation.ME);
+        assertThat(relationOf("alice", "bob")).isEqualTo(Relation.NONE);
 
         friendService.sendRequest("alice", "bob");
-        assertThat(friendService.search("alice", "bob").relation()).isEqualTo(Relation.SENT);
-        assertThat(friendService.search("bob", "alice").relation()).isEqualTo(Relation.RECEIVED);
-        assertThat(friendService.search("bob", "alice").requestId()).isNotNull();
+        assertThat(relationOf("alice", "bob")).isEqualTo(Relation.SENT);
+        assertThat(relationOf("bob", "alice")).isEqualTo(Relation.RECEIVED);
+        assertThat(friendService.search("bob", "alice").get(0).requestId()).isNotNull();
 
         friendService.accept("bob", requestIdReceivedBy("bob"));
-        assertThat(friendService.search("alice", "bob").relation()).isEqualTo(Relation.FRIEND);
+        assertThat(relationOf("alice", "bob")).isEqualTo(Relation.FRIEND);
 
-        assertThatThrownBy(() -> friendService.search("alice", "nobody")).isInstanceOf(NoSuchElementException.class);
+        assertThat(friendService.search("alice", "nobody")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("아이디가 비슷한 순: 같음 → 앞부분 → 포함 → 오타 순, 정지된 회원은 제외")
+    void search_rankedBySimilarity() {
+        memberService.signup(new SignupRequest("abcd", "에이", "password123"));
+        memberService.signup(new SignupRequest("abcdef", "비", "password123"));
+        memberService.signup(new SignupRequest("xabc", "씨", "password123"));
+        memberService.signup(new SignupRequest("abc", "디", "password123"));
+        memberService.signup(new SignupRequest("abxd", "이", "password123"));
+        memberService.signup(new SignupRequest("qwer", "에프", "password123"));
+
+        assertThat(usernames(friendService.search("alice", "abc")))
+                .containsExactly("abc", "abcd", "abcdef", "xabc", "abxd");
+
+        // abd: 그대로 포함한 아이디는 없지만 한 글자 차이인 아이디들이 나옴
+        assertThat(usernames(friendService.search("alice", "abd")))
+                .contains("abcd", "abxd", "abcdef")
+                .doesNotContain("qwer");
+
+        memberRepository.findByUsername("abc").orElseThrow().changeSuspended(true);
+        assertThat(usernames(friendService.search("alice", "abc"))).doesNotContain("abc");
+    }
+
+    private static java.util.List<String> usernames(java.util.List<MemberSearchResponse> results) {
+        return results.stream().map(r -> r.member().username()).toList();
     }
 }

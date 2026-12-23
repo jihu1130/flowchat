@@ -1,14 +1,19 @@
 package io.github.jihu1130.flowchat.domain.admin.service;
 
+import io.github.jihu1130.flowchat.domain.admin.dto.AdminMemberPage;
 import io.github.jihu1130.flowchat.domain.admin.dto.AdminMemberResponse;
 import io.github.jihu1130.flowchat.domain.admin.dto.AdminStatsResponse;
 import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.entity.Role;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
+import io.github.jihu1130.flowchat.domain.member.service.MemberRanker;
 import io.github.jihu1130.flowchat.domain.message.repository.ChatMessageRepository;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
 import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,14 +46,23 @@ public class AdminService {
                 chatMessageRepository.count());
     }
 
-    /** 회원 목록 (가입 순). query가 있으면 아이디/닉네임 검색 */
-    public List<AdminMemberResponse> members(String adminUsername, String query) {
+    public static final int PAGE_SIZE = 10;
+
+    /**
+     * 회원 목록 한 페이지 (10명씩).
+     * 검색어가 없으면 가입 순, 있으면 아이디/닉네임이 비슷한 순 (MemberRanker)
+     */
+    public AdminMemberPage members(String adminUsername, String query, int page) {
         requireAdmin(adminUsername);
         String q = query == null ? "" : query.trim();
-        List<Member> members = q.isEmpty()
-                ? memberRepository.findAllByOrderByIdAsc()
-                : memberRepository.findByUsernameContainingIgnoreCaseOrNicknameContainingIgnoreCaseOrderByIdAsc(q, q);
-        return members.stream().map(AdminMemberResponse::from).toList();
+        if (q.isEmpty()) {
+            Page<Member> result = memberRepository.findAll(PageRequest.of(Math.max(page, 0), PAGE_SIZE, Sort.by("id")));
+            return new AdminMemberPage(result.getContent().stream().map(AdminMemberResponse::from).toList(),
+                    result.getNumber(), PAGE_SIZE, result.getTotalElements(), Math.max(1, result.getTotalPages()));
+        }
+        List<AdminMemberResponse> ranked = MemberRanker.rank(memberRepository.findAll(), q, true).stream()
+                .map(AdminMemberResponse::from).toList();
+        return AdminMemberPage.of(ranked, page, PAGE_SIZE);
     }
 
     @Transactional

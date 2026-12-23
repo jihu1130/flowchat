@@ -8,9 +8,7 @@
     meBtn: $('me-btn'), meAvatar: $('me-avatar'), meName: $('me-name'),
     tabChats: $('tab-chats'), tabFriends: $('tab-friends'), requestBadge: $('request-badge'),
     panelChats: $('panel-chats'), panelFriends: $('panel-friends'),
-    tabAdmin: $('tab-admin'), panelAdmin: $('panel-admin'), adminStats: $('admin-stats'),
-    adminSearchForm: $('admin-search-form'), adminSearchInput: $('admin-search-input'),
-    adminMemberCount: $('admin-member-count'), adminMemberList: $('admin-member-list'),
+    adminLink: $('admin-link'),
     roomForm: $('room-form'), roomInput: $('room-input'), roomList: $('room-list'),
     searchForm: $('friend-search-form'), searchInput: $('friend-search-input'), searchResult: $('friend-search-result'),
     receivedList: $('received-list'), sentList: $('sent-list'), friendList: $('friend-list'),
@@ -107,7 +105,7 @@
 
   // ---------- 탭 ----------
   function switchTab(name) {
-    const tabs = { chats: [els.tabChats, els.panelChats], friends: [els.tabFriends, els.panelFriends], admin: [els.tabAdmin, els.panelAdmin] };
+    const tabs = { chats: [els.tabChats, els.panelChats], friends: [els.tabFriends, els.panelFriends] };
     for (const [key, [tab, panel]] of Object.entries(tabs)) {
       const on = key === name;
       tab.classList.toggle('active', on);
@@ -115,11 +113,9 @@
       panel.hidden = !on;
     }
     if (name === 'friends') loadFriends();
-    if (name === 'admin') loadAdmin();
   }
   els.tabChats.addEventListener('click', () => switchTab('chats'));
   els.tabFriends.addEventListener('click', () => switchTab('friends'));
-  els.tabAdmin.addEventListener('click', () => switchTab('admin'));
 
   // ---------- 내 정보 / 닉네임 (skip-login) ----------
   function renderMe() {
@@ -295,26 +291,37 @@
     }
   }
 
-  async function searchMember(username) {
+  /** 아이디 검색: 비슷한 순으로 여러 명 (abc → abcd, abd → abcd 도 뒤쪽에) */
+  async function searchMember(query) {
     els.searchResult.replaceChildren();
     try {
-      const r = await api.searchMember(username);
-      const m = r.member;
-      const actions = {
-        ME: [Object.assign(document.createElement('span'), { className: 'tag', textContent: '나' })],
-        FRIEND: [button('채팅', 'btn-sm primary', () => startDirect(m))],
-        SENT: [button('요청 취소', 'btn-sm ghost', () => friendAction(() => api.declineFriendRequest(r.requestId), '요청을 취소했어요'))],
-        RECEIVED: [button('수락', 'btn-sm primary', () => friendAction(() => api.acceptFriendRequest(r.requestId), `${m.nickname}님과 친구가 됐어요`))],
-        NONE: [button('친구 요청', 'btn-sm primary', () => friendAction(() => api.sendFriendRequest(m.username), '친구 요청을 보냈어요'))],
-      }[r.relation];
+      const results = await api.searchMember(query);
+      if (!results.length) {
+        const p = document.createElement('p');
+        p.className = 'search-empty';
+        p.textContent = '비슷한 아이디의 회원이 없어요';
+        els.searchResult.replaceChildren(p);
+        return;
+      }
       const list = document.createElement('ul');
       list.className = 'people-list search';
-      list.append(personRow(m, actions));
+      list.append(...results.map((r) => {
+        const m = r.member;
+        const actions = {
+          ME: [Object.assign(document.createElement('span'), { className: 'tag', textContent: '나' })],
+          FRIEND: [button('채팅', 'btn-sm primary', () => startDirect(m))],
+          SENT: [button('요청 취소', 'btn-sm ghost', () => friendAction(() => api.declineFriendRequest(r.requestId), '요청을 취소했어요'))],
+          RECEIVED: [button('수락', 'btn-sm primary', () => friendAction(() => api.acceptFriendRequest(r.requestId), `${m.nickname}님과 친구가 됐어요`))],
+          NONE: [button('친구 요청', 'btn-sm primary', () => friendAction(() => api.sendFriendRequest(m.username), '친구 요청을 보냈어요'))],
+        }[r.relation];
+        // 검색 결과에서는 상태 메시지 대신 아이디를 보여 줘야 어떤 아이디가 걸렸는지 알 수 있음
+        return personRow({ ...m, statusMessage: null }, actions);
+      }));
       els.searchResult.replaceChildren(list);
     } catch (err) {
       const p = document.createElement('p');
       p.className = 'search-empty';
-      p.textContent = err.status === 404 ? '해당 아이디의 회원이 없어요' : (err.message || '검색하지 못했어요');
+      p.textContent = err.message || '검색하지 못했어요';
       els.searchResult.replaceChildren(p);
     }
   }
@@ -980,83 +987,7 @@
     els.app.classList.remove('in-room');
   });
 
-  // ---------- 관리 (관리자만) ----------
-  let adminQuery = '';
-
-  async function loadAdmin() {
-    if (!isAdmin()) return;
-    try {
-      const [stats, members] = await Promise.all([api.adminStats(), api.adminMembers(adminQuery)]);
-      renderAdminStats(stats);
-      renderAdminMembers(members);
-    } catch (err) {
-      showToast(err.message || '관리 정보를 불러오지 못했어요');
-    }
-  }
-
-  function renderAdminStats(s) {
-    const items = [['회원', s.members], ['관리자', s.admins], ['정지', s.suspended],
-      ['공개 방', s.publicRooms], ['1:1 방', s.directRooms], ['메시지', s.messages]];
-    els.adminStats.replaceChildren(...items.map(([label, value]) => {
-      const div = document.createElement('div');
-      div.className = 'stat';
-      const num = document.createElement('strong');
-      num.textContent = value.toLocaleString();
-      const text = document.createElement('small');
-      text.textContent = label;
-      div.append(num, text);
-      return div;
-    }));
-  }
-
-  function renderAdminMembers(members) {
-    els.adminMemberCount.textContent = members.length;
-    if (!members.length) { els.adminMemberList.replaceChildren(emptyRow('검색 결과가 없어요')); return; }
-    els.adminMemberList.replaceChildren(...members.map((m) => {
-      const self = m.id === myId();
-      const actions = [];
-      if (!self) {
-        actions.push(m.role === 'ADMIN'
-          ? button('관리자 해제', 'btn-sm ghost', () => adminAction(() => api.adminChangeRole(m.id, 'USER'),
-              `${m.nickname}님을 일반 회원으로 바꿨어요`, `${m.nickname}님의 관리자 권한을 해제할까요?\n해당 회원은 로그아웃돼요.`))
-          : button('관리자로', 'btn-sm ghost', () => adminAction(() => api.adminChangeRole(m.id, 'ADMIN'),
-              `${m.nickname}님을 관리자로 지정했어요`, `${m.nickname}님을 관리자로 지정할까요?\n해당 회원은 다시 로그인해야 해요.`)));
-        const suspend = m.suspended
-          ? button('정지 해제', 'btn-sm primary', () => adminAction(() => api.adminSetSuspended(m.id, false),
-              `${m.nickname}님의 정지를 해제했어요`))
-          : button('정지', 'btn-sm danger', () => adminAction(() => api.adminSetSuspended(m.id, true),
-              `${m.nickname}님을 정지했어요`, `${m.nickname}(@${m.username})님을 정지할까요?\n바로 로그아웃되고 다시 로그인할 수 없어요.`));
-        if (m.role === 'ADMIN' && !m.suspended) { suspend.disabled = true; suspend.title = '관리자는 정지할 수 없어요 (먼저 해제)'; }
-        actions.push(suspend);
-      }
-      const li = personRow({ ...m, statusMessage: null }, actions);
-      li.classList.toggle('suspended', m.suspended);
-      const tags = [];
-      if (self) tags.push('나');
-      if (m.role === 'ADMIN') tags.push('관리자');
-      if (m.suspended) tags.push('정지됨');
-      if (tags.length) li.querySelector('small').textContent += ' · ' + tags.join(' · ');
-      return li;
-    }));
-  }
-
-  async function adminAction(fn, successText, confirmText) {
-    if (confirmText && !confirm(confirmText)) return;
-    try {
-      await fn();
-      showToast(successText);
-      loadAdmin();
-    } catch (err) {
-      showToast(err.message || '처리하지 못했어요');
-    }
-  }
-
-  els.adminSearchForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    adminQuery = els.adminSearchInput.value.trim();
-    loadAdmin();
-  });
-
+  // ---------- 계정 알림 ----------
   /** 관리자가 나를 정지하거나 권한을 바꾸면 서버가 세션을 끊고 알려줌 → 로그인 화면으로 */
   function onAccountEvent(e) {
     if (e.type !== 'SIGNED_OUT') return;
@@ -1100,7 +1031,7 @@
 
     if (state.me) {
       state.nickname = state.me.nickname;
-      els.tabAdmin.hidden = !isAdmin();
+      els.adminLink.hidden = !isAdmin(); // 관리자만 /admin 링크
     } else {
       els.tabFriends.hidden = true; // 친구 기능은 로그인 필요
       els.logoutBtn.hidden = true;

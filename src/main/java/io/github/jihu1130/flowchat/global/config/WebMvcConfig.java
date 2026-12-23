@@ -21,6 +21,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addViewControllers(ViewControllerRegistry registry) {
         registry.addViewController("/login").setViewName("login"); // templates/login.html
+        registry.addViewController("/admin").setViewName("forward:/admin.html"); // static/admin.html (관리자만)
     }
 
     /** /uploads/profile/{파일명} → 업로드 폴더의 프로필 사진 (로그인한 사용자만, SecurityConfig) */

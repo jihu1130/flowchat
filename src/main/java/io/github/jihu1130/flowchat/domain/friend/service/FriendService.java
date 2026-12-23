@@ -6,6 +6,7 @@ import io.github.jihu1130.flowchat.domain.friend.repository.FriendshipRepository
 import io.github.jihu1130.flowchat.domain.member.dto.MemberSummary;
 import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
+import io.github.jihu1130.flowchat.domain.member.service.MemberRanker;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -32,12 +33,24 @@ public class FriendService {
     private final FriendshipRepository friendshipRepository;
     private final MemberRepository memberRepository;
 
-    /** 아이디로 회원 찾기 (정확히 일치하는 아이디만 → 회원 목록 노출 방지) */
-    public MemberSearchResponse search(String myUsername, String username) {
-        Member me = find(myUsername);
-        Member target = memberRepository.findByUsername(username == null ? "" : username.trim())
-                .orElseThrow(() -> new NoSuchElementException("해당 아이디의 회원이 없습니다"));
+    /** 친구 검색 결과 최대 개수 */
+    public static final int SEARCH_LIMIT = 20;
 
+    /**
+     * 아이디로 회원 찾기: 아이디가 비슷한 순 (MemberRanker, 최대 20명).
+     * abcd 는 abc(앞부분)로도, abd(한 글자 빠짐)로도 찾을 수 있음 — 더 비슷한 아이디가 먼저.
+     * 정지된 회원은 나오지 않음.
+     */
+    public List<MemberSearchResponse> search(String myUsername, String query) {
+        Member me = find(myUsername);
+        List<Member> active = memberRepository.findAll().stream().filter(m -> !m.isSuspended()).toList();
+        return MemberRanker.rank(active, query, false).stream()
+                .limit(SEARCH_LIMIT)
+                .map(target -> toSearchResponse(me, target))
+                .toList();
+    }
+
+    private MemberSearchResponse toSearchResponse(Member me, Member target) {
         if (target.getId().equals(me.getId())) {
             return new MemberSearchResponse(MemberSummary.from(target), Relation.ME, null);
         }

@@ -9,7 +9,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **회원가입 / 로그인** — Spring Security 폼 로그인, 비밀번호 bcrypt 암호화
 - **관리자 계정 자동 생성** — 앱 시작 시 `admin` 계정을 ADMIN 권한으로 생성 (비밀번호는 git에 올라가지 않는 `application-secret.yaml`의 `app.admin.password`에 설정, 없으면 생성 안 함. 이미 있으면 권한만 ADMIN으로)
 - **프로필** — 닉네임, 상태 메시지, 프로필 사진(파일 내용으로 이미지 검증), 비밀번호 변경
-- **친구** — 아이디 검색 → 요청 → 수락, 받은/보낸 요청 관리, 친구 삭제, 실시간 알림
+- **친구** — 비슷한 아이디 검색 → 요청 → 수락, 받은/보낸 요청 관리, 친구 삭제, 실시간 알림
 - **1:1 비공개 채팅** — 친구와 두 사람만 보는 방. 참여자가 아니면 REST·WebSocket 모두 차단
 - **공개 채팅방** — 목록 조회(최신순), 생성, 삭제(방을 만든 사람만 가능)
 - **실시간 채팅** — WebSocket(STOMP)으로 메시지 송수신, 대화 내용 DB 저장
@@ -17,9 +17,10 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **방 목록 실시간 갱신** — 다른 사람이 방을 만들거나 지우면 새로고침 없이 반영, 보던 방이 삭제되면 바로 닫힘
 - **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
 - **접속자 표시** — 방마다 "N명 접속 중"과 접속자 목록, 입장/퇴장 안내 (여러 탭은 1명으로 집계)
-- **관리자** — 관리 탭에서 통계, 회원 검색, 관리자 지정/해제, 계정 정지(즉시 로그아웃·로그인 차단). 모든 공개 방과 그 메시지 삭제 가능 (남의 1:1 방은 관리자도 볼 수 없음)
+- **관리자 페이지 (`/admin`)** — 관리자만 접속. 통계, 회원 목록(10명씩 페이지), 비슷한 아이디·닉네임 검색, 관리자 지정/해제, 계정 정지(즉시 로그아웃·로그인 차단). 모든 공개 방과 그 메시지 삭제 가능 (남의 1:1 방은 관리자도 볼 수 없음)
 - **입력 중 표시** — 같은 방 사람이 입력하면 "OO님이 입력 중..." 표시 (저장하지 않음, 5초간 소식 없으면 사라짐)
 - **안 읽은 메시지 수** — 방 목록에 숫자 배지, 브라우저 탭 제목에 전체 개수, 실시간 갱신
+- **아이디 검색 순서** — 친구 검색·관리자 검색 모두 같음 → 앞부분 → 포함 → 오타 허용 순 (예: `abcd`는 `abc`로도, `abd`로도 찾음 — 더 비슷한 아이디가 먼저)
 - **보낸 사람 위조 방지** — 메시지의 보낸 사람은 클라이언트 값이 아닌 로그인 정보로 결정, 브로커 경로 직접 전송 차단
 
 ## 기술 스택
@@ -116,12 +117,12 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | PATCH | `/api/me/profile` | 닉네임 / 상태 메시지 변경 |
 | PUT | `/api/me/password` | 비밀번호 변경 |
 | POST / DELETE | `/api/me/profile-image` | 프로필 사진 올리기 / 삭제 |
-| GET | `/api/members/search?username=` | 아이디로 회원 찾기 |
+| GET | `/api/members/search?query=` | 비슷한 아이디 순으로 회원 찾기 (최대 20명) |
 | GET | `/api/friends`, `/api/friends/requests` | 친구 목록, 받은/보낸 요청 |
 | POST | `/api/friends/requests` | 친구 요청 |
 | POST | `/api/friends/requests/{id}/accept` | 요청 수락 |
 | DELETE | `/api/friends/requests/{id}`, `/api/friends/{friendId}` | 요청 거절·취소, 친구 삭제 |
-| GET | `/api/admin/stats`, `/api/admin/members?query=` | (관리자) 통계, 회원 목록 |
+| GET | `/api/admin/stats`, `/api/admin/members?query=&page=` | (관리자) 통계, 회원 목록 (10명씩) |
 | PATCH | `/api/admin/members/{id}/role`, `/api/admin/members/{id}/suspended` | (관리자) 권한 변경, 정지/해제 |
 | GET | `/api/rooms` | 채팅방 목록 (공개 방 + 내 1:1 방, 안 읽은 수 포함) |
 | POST | `/api/rooms` | 공개 채팅방 생성 |

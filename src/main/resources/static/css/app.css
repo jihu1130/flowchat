@@ -299,13 +299,9 @@ input, textarea { font: inherit; color: inherit; }
 .typing-indicator::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: typing-dots 1.2s steps(4, end) infinite; }
 @keyframes typing-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
 
-/* 관리 탭 */
-.admin-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 0 14px 10px; }
-.admin-stats .stat { display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-.admin-stats .stat strong { font-size: 16px; }
-.admin-stats .stat small { font-size: 11px; color: var(--muted); }
-.admin-members { padding: 0 8px; overflow-y: auto; flex: 1; min-height: 0; }
-.admin-members .person.suspended .person-info strong { color: var(--muted); text-decoration: line-through; }
+/* 관리자 페이지 링크 (사이드바 헤더) */
+.admin-link { margin-left: auto; margin-right: 6px; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 5px 10px; border-radius: 999px; text-decoration: none; }
+.admin-link:hover { filter: brightness(.96); }
 .btn-sm.danger { background: #fff0f0; color: #e03131; border-color: #ffc9c9; }
 .btn-sm.danger:hover { background: #ffe3e3; }
 .btn-sm:disabled { opacity: .4; cursor: not-allowed; }

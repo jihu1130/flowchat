@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>관리자 · FlowChat</title>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body class="admin-page">
+  <header class="admin-topbar">
+    <div class="admin-brand">
+      <h1>FlowChat</h1>
+      <span class="admin-badge">관리자</span>
+    </div>
+    <div class="admin-topbar-right">
+      <span id="admin-me" class="admin-me"></span>
+      <a class="btn-sm ghost" href="/">채팅으로</a>
+    </div>
+  </header>
+
+  <main class="admin-main">
+    <section aria-labelledby="stats-title">
+      <h2 id="stats-title" class="admin-section-title">한눈에 보기</h2>
+      <div id="stats" class="admin-stat-grid"></div>
+    </section>
+
+    <section class="admin-card" aria-labelledby="members-title">
+      <div class="admin-card-head">
+        <h2 id="members-title">회원 <span id="member-total" class="count"></span></h2>
+        <form id="search-form" class="admin-search" role="search">
+          <input id="search-input" maxlength="20" placeholder="아이디 또는 닉네임 (비슷한 순으로 찾아요)" autocomplete="off">
+          <button type="submit" class="btn-sm primary">검색</button>
+          <button id="search-clear" type="button" class="btn-sm ghost" hidden>전체 보기</button>
+        </form>
+      </div>
+      <p id="search-hint" class="admin-hint" hidden></p>
+
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th scope="col">회원</th>
+              <th scope="col">권한</th>
+              <th scope="col">상태</th>
+              <th scope="col">가입일</th>
+              <th scope="col" class="actions-col">관리</th>
+            </tr>
+          </thead>
+          <tbody id="member-rows"></tbody>
+        </table>
+      </div>
+
+      <nav id="pager" class="admin-pager" aria-label="회원 목록 페이지"></nav>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="js/admin.js"></script>
+</body>
+</html>

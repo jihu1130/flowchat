@@ -128,15 +128,26 @@ class ApiSecurityTest {
     // ---------- REST API ----------
 
     @Test
-    @DisplayName("GET /api/members/search: 아이디로 회원 찾기 (관계 포함), 없으면 404")
+    @DisplayName("GET /api/members/search: 비슷한 아이디 순 목록 (관계 포함), 없으면 빈 목록")
     void memberSearch() throws Exception {
-        mvc.perform(get("/api/members/search").param("username", "guest").with(user("owner")))
+        mvc.perform(get("/api/members/search").param("query", "guest").with(user("owner")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.member.username").value("guest"))
-                .andExpect(jsonPath("$.relation").value("NONE"));
+                .andExpect(jsonPath("$[0].member.username").value("guest"))
+                .andExpect(jsonPath("$[0].relation").value("NONE"));
 
-        mvc.perform(get("/api/members/search").param("username", "nobody").with(user("owner")))
-                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/members/search").param("query", "zzzz").with(user("owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("관리자 페이지(/admin)는 관리자만 열 수 있다")
+    void adminPage_onlyAdmin() throws Exception {
+        mvc.perform(get("/admin").with(user("owner").roles("USER"))).andExpect(status().isForbidden());
+        mvc.perform(get("/admin.html").with(user("owner").roles("USER"))).andExpect(status().isForbidden());
+        mvc.perform(get("/admin").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/admin.html"));
     }
 
     @Test

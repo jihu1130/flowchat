@@ -10,7 +10,7 @@
 ```json
 { "id": 3, "username": "jihu", "nickname": "지후", "statusMessage": "공부 중", "profileImageUrl": "/uploads/profile/....png", "role": "USER" }
 ```
-`statusMessage`, `profileImageUrl`은 없으면 `null` (프론트는 이름 첫 글자 아바타 표시). `role`: `USER` / `ADMIN` (ADMIN이면 관리 탭 표시)
+`statusMessage`, `profileImageUrl`은 없으면 `null` (프론트는 이름 첫 글자 아바타 표시). `role`: `USER` / `ADMIN` (ADMIN이면 채팅 화면에 관리자 페이지 `/admin` 링크 표시)
 
 ### 닉네임 / 상태 메시지 변경
 `PATCH /api/me/profile` 요청: `{ "nickname": "지후", "statusMessage": "공부 중" }` → 바뀐 내 정보
@@ -35,7 +35,7 @@
 
 | Method | URL | 설명 |
 |---|---|---|
-| GET | `/api/members/search?username=` | 아이디로 회원 찾기 (**정확히 일치**만 → 회원 목록 노출 방지). 없으면 404 |
+| GET | `/api/members/search?query=` | 아이디가 비슷한 순으로 회원 찾기 (최대 20명, 정지된 회원 제외). 없으면 빈 목록 `[]` |
 | GET | `/api/friends` | 내 친구 목록 (닉네임 순) |
 | GET | `/api/friends/requests` | `{ "received": [...], "sent": [...] }` 대기 중 요청 (각 `{ requestId, member, createdAt }`) |
 | POST | `/api/friends/requests` | `{ "username": "bob" }` 친구 요청 → 204. 상대가 이미 나에게 요청했다면 바로 친구 |
@@ -43,7 +43,10 @@
 | DELETE | `/api/friends/requests/{requestId}` | 받은 요청 거절 / 보낸 요청 취소 (요청 당사자만) |
 | DELETE | `/api/friends/{friendId}` | 친구 삭제 |
 
-검색 응답: `{ "member": {...}, "relation": "NONE|FRIEND|SENT|RECEIVED|ME", "requestId": 12 }`
+검색 응답: `[{ "member": {...}, "relation": "NONE|FRIEND|SENT|RECEIVED|ME", "requestId": 12 }, ...]`
+
+검색 순서 (친구 검색, 관리자 회원 검색 공통, 대소문자 무시): 같음 → 앞부분 → 포함 → 오타 허용 순 (예: `abcd`는 `abc`로도, `abd`로도 찾음 — 더 비슷한 아이디가 먼저).
+오타 허용은 검색어 길이에 비례 (1~2자 없음, 3~4자 1글자, 5~7자 2글자, 8자 이상 3글자). 같은 단계 안에서는 아이디 전체가 덜 다른 쪽이 먼저
 요청 오류: 자기 자신 / 이미 친구 / 이미 보낸 요청 → 400, 없는 아이디 → 404
 
 ## 채팅방
@@ -129,12 +132,14 @@
 
 ## 관리자 (ROLE_ADMIN만, 아니면 403)
 
+관리 화면: `GET /admin` (관리자만, 아니면 403). 채팅 화면 왼쪽 위 **관리** 링크로 이동.
+
 관리자 계정은 앱 시작 시 자동 생성됩니다 (아이디 `app.admin.username`, 기본 `admin` / 비밀번호는 `application-secret.yaml`의 `app.admin.password`).
 
 | Method | URL | 설명 |
 |---|---|---|
 | GET | `/api/admin/stats` | `{ members, admins, suspended, publicRooms, directRooms, messages }` |
-| GET | `/api/admin/members?query=` | 회원 목록 (가입 순, query로 아이디/닉네임 검색) `[{ id, username, nickname, profileImageUrl, role, suspended, createdAt }]` |
+| GET | `/api/admin/members?query=&page=0` | 회원 목록 10명씩 (page는 0부터). query 없으면 가입 순, 있으면 아이디/닉네임이 비슷한 순. 응답 `{ content: [{ id, username, nickname, profileImageUrl, role, suspended, createdAt }], page, size, totalElements, totalPages }` |
 | PATCH | `/api/admin/members/{id}/role` | `{ "role": "ADMIN" }` → 바뀐 회원. 대상은 로그아웃됨 (다시 로그인해야 새 권한 적용) |
 | PATCH | `/api/admin/members/{id}/suspended` | `{ "suspended": true }` → 정지 / `false` → 해제. 정지하면 바로 로그아웃 |
 

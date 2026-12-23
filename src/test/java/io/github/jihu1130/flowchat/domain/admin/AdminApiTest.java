@@ -84,10 +84,10 @@ class AdminApiTest {
 
         mvc.perform(get("/api/admin/members").param("query", "앨리").with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].username").value("alice"))
-                .andExpect(jsonPath("$[0].role").value("USER"))
-                .andExpect(jsonPath("$[0].suspended").value(false));
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].username").value("alice"))
+                .andExpect(jsonPath("$.content[0].role").value("USER"))
+                .andExpect(jsonPath("$.content[0].suspended").value(false));
     }
 
     @Test
@@ -95,6 +95,38 @@ class AdminApiTest {
     void me_includesRole() throws Exception {
         mvc.perform(get("/api/me").with(user("admin").roles("ADMIN"))).andExpect(jsonPath("$.role").value("ADMIN"));
         mvc.perform(get("/api/me").with(user("alice").roles("USER"))).andExpect(jsonPath("$.role").value("USER"));
+    }
+
+    @Test
+    @DisplayName("회원 목록은 10명씩 페이지로 나뉜다 (가입 순)")
+    void members_paged() throws Exception {
+        for (int i = 1; i <= 10; i++) {
+            memberService.signup(new SignupRequest("user" + i, "회원" + i, "password123"));
+        }
+        // admin + alice + bob + user1~10 = 13명 → 2페이지
+        mvc.perform(get("/api/admin/members").with(user("admin").roles("ADMIN")))
+                .andExpect(jsonPath("$.content.length()").value(10))
+                .andExpect(jsonPath("$.content[0].username").value("admin"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.totalElements").value(13))
+                .andExpect(jsonPath("$.totalPages").value(2));
+        mvc.perform(get("/api/admin/members").param("page", "1").with(user("admin").roles("ADMIN")))
+                .andExpect(jsonPath("$.content.length()").value(3))
+                .andExpect(jsonPath("$.page").value(1));
+    }
+
+    @Test
+    @DisplayName("관리자 검색도 비슷한 순 (앞부분 → 오타, 오타끼리는 전체가 덜 다른 쪽 먼저)")
+    void members_searchRanked() throws Exception {
+        memberService.signup(new SignupRequest("abcd", "에이", "password123"));
+        memberService.signup(new SignupRequest("abxd", "비", "password123"));
+        // abd: 한 글자 차이인 abcd·abxd가 먼저, a_d 부분만 비슷한 admin은 뒤
+        mvc.perform(get("/api/admin/members").param("query", "abd").with(user("admin").roles("ADMIN")))
+                .andExpect(jsonPath("$.content[0].username").value("abcd"))
+                .andExpect(jsonPath("$.content[1].username").value("abxd"))
+                .andExpect(jsonPath("$.content[2].username").value("admin"));
+        mvc.perform(get("/api/admin/members").param("query", "abc").with(user("admin").roles("ADMIN")))
+                .andExpect(jsonPath("$.content[0].username").value("abcd"));
     }
 
     // ---------- 권한 변경 / 정지 ----------

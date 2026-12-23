@@ -52,7 +52,8 @@
     adminSetSuspended: (memberId, suspended) => request('PATCH', `/api/admin/members/${memberId}/suspended`, { suspended }),
 
     // ----- 친구 -----
-    searchMember: (username) => request('GET', `/api/members/search?username=${encodeURIComponent(username)}`),
+    /** 아이디가 비슷한 순 [{ member, relation, requestId }] (최대 20명) */
+    searchMember: (query) => request('GET', `/api/members/search?query=${encodeURIComponent(query)}`),
     getFriends: () => request('GET', '/api/friends'),
     getFriendRequests: () => request('GET', '/api/friends/requests'),
     sendFriendRequest: (username) => request('POST', '/api/friends/requests', { username }),
@@ -197,14 +198,16 @@
     removeProfileImage: () => { db.me.profileImageUrl = null; return delay(db.me); },
     logout: () => location.reload(),
 
-    searchMember: (username) => {
-      if (username === db.me.username) return delay({ member: db.me, relation: 'ME', requestId: null });
-      const p = Object.values(people).find((x) => x.username === username);
-      if (!p) return fail('해당 아이디의 회원이 없습니다', 404);
-      const rec = db.received.find((r) => r.member.id === p.id);
-      const sent = db.sent.find((r) => r.member.id === p.id);
-      const relation = db.friends.includes(p.id) ? 'FRIEND' : rec ? 'RECEIVED' : sent ? 'SENT' : 'NONE';
-      return delay({ member: p, relation, requestId: rec?.requestId ?? sent?.requestId ?? null });
+    searchMember: (query) => {
+      const q = query.toLowerCase();
+      const all = [db.me, ...Object.values(people)].filter((x) => x.username.toLowerCase().includes(q));
+      return delay(all.map((p) => {
+        if (p.id === db.me.id) return { member: p, relation: 'ME', requestId: null };
+        const rec = db.received.find((r) => r.member.id === p.id);
+        const sent = db.sent.find((r) => r.member.id === p.id);
+        const relation = db.friends.includes(p.id) ? 'FRIEND' : rec ? 'RECEIVED' : sent ? 'SENT' : 'NONE';
+        return { member: p, relation, requestId: rec?.requestId ?? sent?.requestId ?? null };
+      }));
     },
     getFriends: () => delay(db.friends.map((id) => people[id])),
     getFriendRequests: () => delay({ received: db.received, sent: db.sent }),

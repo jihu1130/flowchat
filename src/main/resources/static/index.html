@@ -64,6 +64,7 @@
     <aside class="sidebar">
       <header class="sidebar-header">
         <h1>FlowChat</h1>
+        <a id="admin-link" class="admin-link" href="/admin" title="관리자 페이지" hidden>관리</a>
         <button id="me-btn" class="me-btn" type="button" title="프로필 설정">
           <span id="me-avatar" class="avatar sm"></span>
           <span id="me-name" class="me-name"></span>
@@ -75,7 +76,6 @@
         <button id="tab-friends" class="tab" type="button" role="tab" aria-selected="false">
           친구 <span id="request-badge" class="tab-badge" hidden></span>
         </button>
-        <button id="tab-admin" class="tab" type="button" role="tab" aria-selected="false" hidden>관리</button>
       </nav>
 
       <!-- 채팅 탭 -->
@@ -105,16 +105,6 @@
           <h3 class="section-title">친구 <span id="friend-count" class="count"></span></h3>
           <ul id="friend-list" class="people-list"></ul>
         </div>
-      </section>
-      <!-- 관리 탭 (관리자만 보임) -->
-      <section id="panel-admin" class="panel" hidden>
-        <div id="admin-stats" class="admin-stats"></div>
-        <form id="admin-search-form" class="room-form">
-          <input id="admin-search-input" maxlength="20" placeholder="아이디 또는 닉네임 검색" autocomplete="off">
-          <button type="submit" aria-label="회원 검색">⌕</button>
-        </form>
-        <h3 class="section-title">회원 <span id="admin-member-count" class="count"></span></h3>
-        <ul id="admin-member-list" class="people-list admin-members"></ul>
       </section>
     </aside>
 

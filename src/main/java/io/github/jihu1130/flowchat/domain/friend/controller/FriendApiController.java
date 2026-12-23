@@ -23,10 +23,10 @@ public class FriendApiController {
     private final FriendService friendService;
     private final SimpMessagingTemplate messagingTemplate;
 
-    /** 아이디로 회원 찾기 (정확히 일치) */
+    /** 아이디로 회원 찾기: 비슷한 순 최대 20명 (결과 없으면 빈 목록) */
     @GetMapping("/members/search")
-    public MemberSearchResponse search(@RequestParam("username") String username, @AuthenticationPrincipal UserDetails user) {
-        return friendService.search(me(user), username);
+    public List<MemberSearchResponse> search(@RequestParam("query") String query, @AuthenticationPrincipal UserDetails user) {
+        return friendService.search(me(user), query);
     }
 
     @GetMapping("/friends")
