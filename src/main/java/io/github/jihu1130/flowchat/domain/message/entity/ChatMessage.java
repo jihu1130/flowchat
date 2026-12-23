@@ -46,6 +46,10 @@ public class ChatMessage {
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean deleted = false;
 
+    /** 첨부 파일 (없으면 null). content는 첨부와 함께 보낸 설명 글 (없으면 빈 문자열) */
+    @Embedded
+    private Attachment attachment;
+
     private ChatMessage(ChatRoom room, Member sender, String content) {
         this.room = room;
         this.sender = sender;
@@ -56,6 +60,17 @@ public class ChatMessage {
         return new ChatMessage(room, sender, content);
     }
 
+    /** 파일 메시지. content는 함께 보낸 설명 (없으면 빈 문자열) */
+    public static ChatMessage createWithAttachment(ChatRoom room, Member sender, String content, Attachment attachment) {
+        ChatMessage m = new ChatMessage(room, sender, content == null ? "" : content);
+        m.attachment = attachment;
+        return m;
+    }
+
+    public boolean hasAttachment() {
+        return attachment != null && attachment.getStoredName() != null;
+    }
+
     public boolean isSentBy(Long memberId) {
         return sender.getId().equals(memberId);
     }
@@ -64,13 +79,22 @@ public class ChatMessage {
         if (deleted) {
             throw new IllegalArgumentException("삭제된 메시지는 수정할 수 없습니다");
         }
+        if (hasAttachment()) {
+            throw new IllegalArgumentException("파일 메시지는 수정할 수 없습니다");
+        }
         this.content = newContent;
         this.editedAt = LocalDateTime.now();
     }
 
-    /** 내용을 지우고 삭제 표시 (원래 내용은 서버에도 남기지 않음) */
-    public void delete() {
+    /**
+     * 내용과 첨부를 지우고 삭제 표시 (원래 내용은 서버에도 남기지 않음).
+     * @return 지워야 할 첨부 파일 저장 이름 (없으면 null) → 호출한 쪽에서 디스크 파일 삭제
+     */
+    public String delete() {
+        String stored = hasAttachment() ? attachment.getStoredName() : null;
         this.deleted = true;
         this.content = "";
+        this.attachment = null;
+        return stored;
     }
 }

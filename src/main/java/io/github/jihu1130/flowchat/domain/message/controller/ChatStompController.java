@@ -1,16 +1,14 @@
 package io.github.jihu1130.flowchat.domain.message.controller;
 
 import io.github.jihu1130.flowchat.domain.message.dto.ChatSendRequest;
-import io.github.jihu1130.flowchat.domain.message.dto.MessageCreatedEvent;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageResponse;
 import io.github.jihu1130.flowchat.domain.message.service.ChatMessageService;
-import io.github.jihu1130.flowchat.domain.room.controller.ChatRoomApiController;
+import io.github.jihu1130.flowchat.domain.message.service.MessageBroadcaster;
 import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
 
 import java.security.Principal;
@@ -26,7 +24,7 @@ public class ChatStompController {
 
     private final ChatMessageService chatMessageService;
     private final RoomAccessService roomAccessService;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final MessageBroadcaster messageBroadcaster;
 
     @MessageMapping("/chat.send")
     public void send(ChatSendRequest request, Principal principal) {
@@ -38,17 +36,7 @@ public class ChatStompController {
         var room = roomAccessService.requireAccess(request.roomId(), principal.getName());
 
         MessageResponse saved = chatMessageService.send(principal.getName(), request);
-        messagingTemplate.convertAndSend("/topic/rooms/" + saved.roomId(), saved);
-
-        // 다른 방을 보고 있는 사람들의 안 읽은 수 갱신용 알림
-        // 1:1 방은 두 참여자에게만 (다른 사람에게는 방 존재/활동을 알리지 않음)
-        MessageCreatedEvent notice = MessageCreatedEvent.of(saved);
-        if (room.direct()) {
-            room.participantUsernames().forEach(u ->
-                    messagingTemplate.convertAndSendToUser(u, ChatRoomApiController.USER_ROOM_QUEUE, notice));
-        } else {
-            messagingTemplate.convertAndSend(ChatRoomApiController.ROOM_LIST_TOPIC, notice);
-        }
+        messageBroadcaster.created(room, saved);
     }
 
     /** 전송 중 오류(빈 메시지, 없는 방 등)는 로그만 남기고 연결은 유지 */

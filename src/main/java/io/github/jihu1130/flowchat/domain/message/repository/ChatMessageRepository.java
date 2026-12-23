@@ -44,6 +44,10 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             """)
     List<ChatMessage> findBefore(@Param("roomId") Long roomId, @Param("beforeId") Long beforeId, Pageable pageable);
 
+    /** 방의 첨부 파일 저장 이름들 (방 삭제 시 디스크 파일도 지우기 위해) */
+    @Query("select m.attachment.storedName from ChatMessage m where m.room.id = :roomId and m.attachment.storedName is not null")
+    List<String> findAttachmentNamesByRoomId(@Param("roomId") Long roomId);
+
     /** 방 삭제 전에 그 방의 메시지를 한 번의 delete 쿼리로 모두 삭제 */
     @Modifying(clearAutomatically = true)
     @Query("delete from ChatMessage m where m.room.id = :roomId")

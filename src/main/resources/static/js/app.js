@@ -16,6 +16,7 @@
     roomAvatar: $('room-avatar'), roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
     status: $('conn-status'), back: $('back'),
     messages: $('messages'), msgForm: $('message-form'), msgInput: $('message-input'),
+    attachBtn: $('attach-btn'), attachInput: $('attach-input'),
     typingIndicator: $('typing-indicator'),
     toast: $('toast'),
     membersBtn: $('members-btn'), membersCount: $('members-count'), membersList: $('members-list'),
@@ -626,13 +627,67 @@
     state.lastSender = senderKey(m);
   }
 
+  const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+  /** 말풍선: 글 / 사진(누르면 원본) / 파일 카드(누르면 다운로드). 사용자 값은 모두 textContent·속성으로만 넣음 */
+  function buildBubble(m) {
+    const bubble = document.createElement('div');
+    if (m.deleted) {
+      bubble.className = 'bubble deleted';
+      bubble.textContent = '삭제된 메시지입니다';
+      return bubble;
+    }
+    const a = m.attachment;
+    bubble.className = 'bubble' + (a ? ` has-attachment ${a.type === 'IMAGE' ? 'is-image' : 'is-file'}` : '');
+    if (a?.type === 'IMAGE') {
+      const link = document.createElement('a');
+      link.href = a.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.className = 'attach-image';
+      link.title = `${a.name} (${fmtSize(a.size)}) · 눌러서 원본 보기`;
+      const img = document.createElement('img');
+      img.src = a.url;
+      img.alt = a.name;
+      img.loading = 'lazy';
+      // 사진이 늦게 뜨면 아래로 밀린 만큼 다시 맨 아래로 (맨 아래를 보고 있던 경우)
+      img.addEventListener('load', () => { if (img.closest('.msg') === els.messages.lastElementChild) scrollToBottom(); }, { once: true });
+      link.append(img);
+      bubble.append(link);
+    } else if (a) {
+      const link = document.createElement('a');
+      link.href = `${a.url}?download=true`;
+      link.className = 'attach-file';
+      link.setAttribute('download', a.name);
+      link.title = '눌러서 내려받기';
+      const icon = document.createElement('span');
+      icon.className = 'attach-file-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = (a.name.split('.').pop() || 'file').slice(0, 4).toUpperCase();
+      const info = document.createElement('span');
+      info.className = 'attach-file-info';
+      const name = document.createElement('strong');
+      name.textContent = a.name;
+      const size = document.createElement('small');
+      size.textContent = `${fmtSize(a.size)} · 내려받기`;
+      info.append(name, size);
+      link.append(icon, info);
+      bubble.append(link);
+    }
+    if (m.content) {
+      const text = document.createElement(a ? 'div' : 'span');
+      if (a) text.className = 'attach-caption';
+      text.textContent = m.content; // textContent로 XSS 방지
+      bubble.append(text);
+    }
+    return bubble;
+  }
+
   /** 말풍선 + 시간(수정됨) + 내 메시지 수정/삭제 버튼 한 줄 */
   function buildRow(m) {
     const row = document.createElement('div');
     row.className = 'row';
-    const bubble = document.createElement('div');
-    bubble.className = 'bubble' + (m.deleted ? ' deleted' : '');
-    bubble.textContent = m.deleted ? '삭제된 메시지입니다' : m.content; // textContent로 XSS 방지
+    const bubble = buildBubble(m);
     const time = document.createElement('span');
     time.className = 'time';
     time.textContent = fmtTime(m.sentAt) + (m.editedAt && !m.deleted ? ' · 수정됨' : '');
@@ -642,11 +697,14 @@
     if (isMine(m) && !m.deleted && state.me) {
       const actions = document.createElement('span');
       actions.className = 'msg-actions';
-      const edit = button('수정', 'msg-action', () => startEdit(m));
       const del = button('삭제', 'msg-action danger', () => deleteMessage(m));
-      edit.setAttribute('aria-label', '메시지 수정');
       del.setAttribute('aria-label', '메시지 삭제');
-      actions.append(edit, del);
+      if (!m.attachment) { // 파일 메시지는 수정 불가
+        const edit = button('수정', 'msg-action', () => startEdit(m));
+        edit.setAttribute('aria-label', '메시지 수정');
+        actions.append(edit);
+      }
+      actions.append(del);
       row.append(actions);
     } else if (isAdmin() && !m.deleted && state.currentRoom && !isDirect(state.currentRoom)) {
       // 관리자: 공개 방의 다른 사람 메시지도 삭제 가능
@@ -974,6 +1032,72 @@
   }
 
   els.msgForm.addEventListener('submit', (e) => { e.preventDefault(); sendMessage(); });
+
+  // ---------- 사진·파일 보내기 ----------
+  const MAX_ATTACHMENT = 10 * 1024 * 1024;
+  let uploading = 0;
+
+  /** 입력창에 쓰던 글은 첫 파일의 설명으로 함께 보냄 */
+  async function sendFiles(files) {
+    const room = state.currentRoom;
+    if (!room || !files.length) return;
+    if (!state.me) { showToast('로그인해야 파일을 보낼 수 있어요'); return; }
+    let caption = els.msgInput.value.trim();
+    for (const file of files) {
+      if (file.size > MAX_ATTACHMENT) { showToast(`${file.name}: 10MB 이하만 보낼 수 있어요`); continue; }
+      uploading++;
+      els.attachBtn.classList.add('busy');
+      els.attachBtn.disabled = true;
+      try {
+        const saved = await api.sendAttachment(room.id, file, caption);
+        if (caption) { els.msgInput.value = ''; autoResize(); stopMyTyping(); caption = ''; }
+        // 실시간 알림보다 응답이 먼저 오면 바로 그림 (같은 id가 오면 구독 쪽에서 무시)
+        if (state.currentRoom === room && !state.messages.some((x) => x.id === saved.id)) {
+          state.messages.push(saved);
+          if (state.messages.length === 1) renderMessages(); else appendMessage(saved);
+          scrollToBottom();
+        }
+      } catch (err) {
+        showToast(err.message || `${file.name}을(를) 보내지 못했어요`);
+      } finally {
+        uploading--;
+        if (!uploading) { els.attachBtn.classList.remove('busy'); els.attachBtn.disabled = false; }
+      }
+    }
+  }
+
+  els.attachBtn.addEventListener('click', () => els.attachInput.click());
+  els.attachInput.addEventListener('change', () => {
+    const files = [...els.attachInput.files];
+    els.attachInput.value = ''; // 같은 파일을 다시 골라도 change가 오도록
+    sendFiles(files);
+  });
+  // 스크린샷 등 붙여넣기
+  els.msgInput.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); sendFiles(files); }
+  });
+  // 채팅 화면에 끌어다 놓기
+  const chatArea = document.querySelector('.chat');
+  let dragDepth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  chatArea.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e) || !state.currentRoom) return;
+    e.preventDefault();
+    dragDepth++;
+    chatArea.classList.add('drop-target');
+  });
+  chatArea.addEventListener('dragover', (e) => { if (hasFiles(e) && state.currentRoom) e.preventDefault(); });
+  chatArea.addEventListener('dragleave', () => {
+    if (dragDepth && --dragDepth === 0) chatArea.classList.remove('drop-target');
+  });
+  chatArea.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    chatArea.classList.remove('drop-target');
+    sendFiles([...e.dataTransfer.files]);
+  });
   els.msgInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); }
   });

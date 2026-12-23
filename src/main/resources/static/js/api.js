@@ -78,6 +78,14 @@
     /** 내 메시지 수정 / 삭제 → 바뀐 메시지 */
     editMessage: (roomId, messageId, content) => request('PATCH', `/api/rooms/${roomId}/messages/${messageId}`, { content }),
     deleteMessage: (roomId, messageId) => request('DELETE', `/api/rooms/${roomId}/messages/${messageId}`),
+    /** 사진·파일 보내기 (10MB 이하). 저장된 메시지 반환 (방 구독자에게도 실시간 전달됨) */
+    async sendAttachment(roomId, file, content) {
+      const form = new FormData();
+      form.append('file', file);
+      if (content) form.append('content', content);
+      const url = `/api/rooms/${roomId}/messages/attachments`;
+      return handle(await fetch(url, { method: 'POST', body: form }), 'POST', url);
+    },
     /** 이 방에서 messageId까지 읽음 처리 */
     markRead: (roomId, messageId) => request('PUT', `/api/rooms/${roomId}/read`, { messageId }),
     /** 방 접속자 { roomId, version, members:[{id,nickname}] } */
@@ -258,6 +266,17 @@
       m.content = content.trim();
       m.editedAt = now();
     }, 'MESSAGE_UPDATED'),
+    sendAttachment(roomId, file, content) {
+      const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
+      const saved = {
+        id: ++seq, roomId, senderId: MOCK_ME, sender: db.me.nickname, senderProfileImageUrl: db.me.profileImageUrl,
+        content: content || '', sentAt: now(), editedAt: null, deleted: false,
+        attachment: { type: image ? 'IMAGE' : 'FILE', name: file.name, size: file.size, url: URL.createObjectURL(file) },
+      };
+      db.messages.push(saved);
+      (listeners[roomId] || []).forEach((cb) => cb(saved));
+      return delay(saved);
+    },
     deleteMessage: (roomId, messageId) => mockChangeMessage(roomId, messageId, (m) => {
       m.deleted = true;
       m.content = '';

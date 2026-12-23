@@ -4,6 +4,7 @@ import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.message.dto.ChatSendRequest;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageResponse;
+import io.github.jihu1130.flowchat.domain.message.entity.Attachment;
 import io.github.jihu1130.flowchat.domain.message.entity.ChatMessage;
 import io.github.jihu1130.flowchat.domain.message.repository.ChatMessageRepository;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
@@ -14,6 +15,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,6 +32,7 @@ public class ChatMessageService {
     private final ChatMessageRepository chatMessageRepository;
     private final ChatRoomRepository chatRoomRepository;
     private final MemberRepository memberRepository;
+    private final AttachmentStorage attachmentStorage;
 
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 100;
@@ -79,6 +82,40 @@ public class ChatMessageService {
     }
 
     /**
+     * 파일 메시지 보내기 (사진은 IMAGE로 바로 보이고, 그 밖의 파일은 FILE로 다운로드).
+     * 방 접근 권한은 컨트롤러에서 먼저 확인. caption: 함께 보낼 글 (없어도 됨, 1000자 이하)
+     */
+    @Transactional
+    public MessageResponse sendAttachment(String username, Long roomId, MultipartFile file, String caption) {
+        String text = caption == null ? "" : caption.trim();
+        if (text.length() > MAX_LENGTH) {
+            throw new IllegalArgumentException("메시지는 " + MAX_LENGTH + "자 이하여야 합니다");
+        }
+        ChatRoom room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId));
+        Member sender = memberRepository.findByUsername(username)
+                .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
+
+        Attachment attachment = attachmentStorage.save(file);
+        try {
+            ChatMessage saved = chatMessageRepository.save(ChatMessage.createWithAttachment(room, sender, text, attachment));
+            return MessageResponse.from(saved);
+        } catch (RuntimeException e) {
+            attachmentStorage.delete(attachment.getStoredName()); // DB 저장 실패 시 파일도 정리
+            throw e;
+        }
+    }
+
+    /** 첨부 파일 내려받기용 정보. 삭제됐거나 첨부가 없으면 404 */
+    public Attachment findAttachment(Long roomId, Long messageId) {
+        ChatMessage message = findInRoom(roomId, messageId);
+        if (message.isDeleted() || !message.hasAttachment()) {
+            throw new NoSuchElementException("첨부 파일이 없습니다");
+        }
+        return message.getAttachment();
+    }
+
+    /**
      * 내 메시지 수정.
      * @throws NoSuchElementException 없는 메시지 / 다른 방의 메시지 (404)
      * @throws AccessDeniedException  내가 보낸 메시지가 아님 (403)
@@ -99,7 +136,10 @@ public class ChatMessageService {
     public MessageResponse delete(String username, Long roomId, Long messageId) {
         ChatMessage message = findDeletable(username, roomId, messageId);
         if (!message.isDeleted()) {
-            message.delete();
+            String stored = message.delete();
+            if (stored != null) {
+                attachmentStorage.deleteAfterCommit(List.of(stored));
+            }
         }
         return MessageResponse.from(message);
     }

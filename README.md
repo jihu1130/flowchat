@@ -13,6 +13,7 @@ Spring Boot + WebSocket(STOMP) + MySQL로 만든 실시간 채팅 웹 애플리�
 - **1:1 비공개 채팅** — 친구와 두 사람만 보는 방. 참여자가 아니면 REST·WebSocket 모두 차단
 - **공개 채팅방** — 목록 조회(최신순), 생성, 삭제(방을 만든 사람만 가능)
 - **실시간 채팅** — WebSocket(STOMP)으로 메시지 송수신, 대화 내용 DB 저장
+- **사진·파일 보내기** — 📎 버튼, 붙여넣기(스크린샷), 끌어다 놓기. 10MB 이하. 사진은 말풍선에 바로 보이고 그 밖의 파일은 내려받기 카드. 방에 들어갈 수 있는 사람만 열 수 있음 (사진 여부는 파일 이름이 아닌 실제 내용으로 판별, 그 밖의 파일은 항상 다운로드로만 제공)
 - **메시지 수정·삭제** — 내 메시지만, 다른 사람 화면에도 실시간 반영 ("수정됨" / "삭제된 메시지입니다")
 - **방 목록 실시간 갱신** — 다른 사람이 방을 만들거나 지우면 새로고침 없이 반영, 보던 방이 삭제되면 바로 닫힘
 - **이전 대화 나눠 불러오기** — 최근 50개 먼저, 위로 스크롤하면 이전 50개씩 (커서 기반 페이징)
@@ -49,7 +50,7 @@ src/main/java/io/github/jihu1130/flowchat
    ├─ config     SecurityConfig, WebSocketConfig(+STOMP 권한 검사), WebMvcConfig
    └─ exception  REST API 공통 예외 처리
 
-uploads/         프로필 사진 저장 폴더 (실행 시 자동 생성, git 제외)
+uploads/         업로드 저장 폴더 (profile: 프로필 사진, chat: 채팅 첨부 — 실행 시 자동 생성, git 제외)
 
 src/main/resources
 ├─ static        채팅 화면 (index.html, css, js)
@@ -130,6 +131,8 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | DELETE | `/api/rooms/{roomId}` | 채팅방 삭제 (공개 방: 방장, 1:1 방: 참여자) |
 | GET | `/api/rooms/{roomId}/messages?before=&size=` | 메시지 조회 (페이징) |
 | PATCH / DELETE | `/api/rooms/{roomId}/messages/{messageId}` | 내 메시지 수정 / 삭제 |
+| POST | `/api/rooms/{roomId}/messages/attachments` | 사진·파일 보내기 (multipart `file`, 선택 `content`) |
+| GET | `/api/rooms/{roomId}/messages/{messageId}/attachment` | 첨부 열기/내려받기 (`?download=true`) |
 | PUT | `/api/rooms/{roomId}/read` | 읽음 처리 |
 | GET | `/api/rooms/{roomId}/online` | 방 접속자 |
 | STOMP SEND | `/app/chat.send` | 메시지 보내기 |

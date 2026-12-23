@@ -18,6 +18,6 @@ public class UploadExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<Map<String, String>> handleTooLarge(MaxUploadSizeExceededException e) {
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
-                .body(Map.of("message", "이미지는 2MB 이하여야 합니다"));
+                .body(Map.of("message", "파일이 너무 큽니다 (채팅 첨부 10MB, 프로필 사진 2MB 이하)"));
     }
 }

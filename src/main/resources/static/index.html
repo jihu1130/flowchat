@@ -132,6 +132,8 @@
 
       <div id="typing-indicator" class="typing-indicator" aria-live="polite" hidden></div>
       <form id="message-form" class="composer" hidden>
+        <button id="attach-btn" class="attach-btn" type="button" aria-label="사진·파일 보내기" title="사진·파일 보내기 (10MB 이하, 붙여넣기·끌어다 놓기도 돼요)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/></svg></button>
+        <input id="attach-input" type="file" hidden>
         <textarea id="message-input" rows="1" placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)" maxlength="1000"></textarea>
         <button type="submit">전송</button>
       </form>

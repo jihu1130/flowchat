@@ -113,6 +113,16 @@
 `senderId`는 보낸 회원 id, `sender`/`senderProfileImageUrl`은 조회 시점의 프로필. 프론트는 `senderId`와 `/api/me`의 `id`를 비교해 "내 메시지"를 구분합니다.
 각 메시지에는 `editedAt`(수정한 적 있으면 시각, 없으면 null)과 `deleted`(삭제됨이면 true, 이때 `content`는 `""`)도 들어 있습니다.
 
+### 사진·파일 보내기
+- `POST /api/rooms/{roomId}/messages/attachments` (multipart: `file` 필수, `content` 선택 = 함께 보낼 글) → `201` 저장된 메시지
+  - 10MB 이하 (넘으면 400/413). 빈 파일 400. 1:1 방은 참여자만 (아니면 404)
+  - 글 메시지와 똑같이 `/topic/rooms/{roomId}` 와 방 목록 알림으로 실시간 전달
+- 메시지의 `attachment`: `{ "type": "IMAGE|FILE", "name": "고양이.png", "size": 12345, "url": "/api/rooms/1/messages/42/attachment" }` (첨부 없으면 `null`)
+  - IMAGE: 실제 내용이 PNG/JPEG/GIF/WEBP일 때만 (이름이 .png여도 내용이 다르면 FILE)
+- `GET {attachment.url}` → 파일. 방에 들어갈 수 있는 사람만 (아니면 404)
+  - IMAGE는 `inline`(화면 표시), FILE과 `?download=true`는 `attachment`(다운로드, `application/octet-stream`)
+- 파일 메시지는 수정 불가 (400). 삭제하면 서버의 파일도 지움. 방을 삭제하면 그 방의 파일도 모두 지움
+
 ### 메시지 수정 / 삭제 (내가 보낸 메시지만, 관리자는 공개 방 메시지 삭제 가능)
 - `PATCH /api/rooms/{roomId}/messages/{messageId}` 요청: `{ "content": "고친 내용" }` → 바뀐 메시지
   - 1~1000자, 앞뒤 공백 제거. 삭제된 메시지는 수정 불가 (400)

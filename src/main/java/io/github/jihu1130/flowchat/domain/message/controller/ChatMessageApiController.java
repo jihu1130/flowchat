@@ -3,16 +3,30 @@ package io.github.jihu1130.flowchat.domain.message.controller;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageChangedEvent;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageEditRequest;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageResponse;
+import io.github.jihu1130.flowchat.domain.message.entity.Attachment;
+import io.github.jihu1130.flowchat.domain.message.service.AttachmentStorage;
 import io.github.jihu1130.flowchat.domain.message.service.ChatMessageService;
+import io.github.jihu1130.flowchat.domain.message.service.MessageBroadcaster;
 import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
+import java.util.NoSuchElementException;
 
 @RestController
 @RequestMapping("/api/rooms/{roomId}/messages")
@@ -22,6 +36,8 @@ public class ChatMessageApiController {
     private final ChatMessageService chatMessageService;
     private final RoomAccessService roomAccessService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final MessageBroadcaster messageBroadcaster;
+    private final AttachmentStorage attachmentStorage;
 
     /**
      * 방의 메시지 한 페이지 (오래된 순).
@@ -37,6 +53,50 @@ public class ChatMessageApiController {
                                       @AuthenticationPrincipal UserDetails user) {
         roomAccessService.requireAccess(roomId, user == null ? null : user.getUsername());
         return chatMessageService.findByRoom(roomId, before, size);
+    }
+
+    /**
+     * 파일/사진 보내기 (multipart: file 필수, content 선택 = 함께 보낼 글). 10MB 이하.
+     * 저장 후 글 메시지와 똑같이 방 구독자에게 실시간 전달.
+     */
+    @PostMapping(value = "/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public MessageResponse sendAttachment(@PathVariable("roomId") Long roomId,
+                                          @RequestParam("file") MultipartFile file,
+                                          @RequestParam(name = "content", required = false) String content,
+                                          @AuthenticationPrincipal UserDetails user) {
+        String username = requireLogin(user);
+        var room = roomAccessService.requireAccess(roomId, username);
+        MessageResponse saved = chatMessageService.sendAttachment(username, roomId, file, content);
+        messageBroadcaster.created(room, saved);
+        return saved;
+    }
+
+    /**
+     * 첨부 파일 내려받기 — 방에 들어갈 수 있는 사람만 (남의 1:1 방 사진은 404).
+     * 사진은 화면에 바로 표시(inline), 그 밖의 파일과 download=true면 다운로드(attachment).
+     */
+    @GetMapping("/{messageId}/attachment")
+    public ResponseEntity<Resource> attachment(@PathVariable("roomId") Long roomId,
+                                               @PathVariable("messageId") Long messageId,
+                                               @RequestParam(name = "download", defaultValue = "false") boolean download,
+                                               @AuthenticationPrincipal UserDetails user) {
+        roomAccessService.requireAccess(roomId, requireLogin(user));
+        Attachment attachment = chatMessageService.findAttachment(roomId, messageId);
+        Resource file = attachmentStorage.load(attachment.getStoredName());
+        if (file == null) {
+            throw new NoSuchElementException("첨부 파일이 없습니다");
+        }
+        boolean inline = attachment.isImage() && !download;
+        ContentDisposition disposition = (inline ? ContentDisposition.inline() : ContentDisposition.attachment())
+                .filename(attachment.getOriginalName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .contentType(inline ? MediaType.parseMediaType(attachment.getContentType()) : MediaType.APPLICATION_OCTET_STREAM)
+                .contentLength(attachment.getSize())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePrivate()) // 내용이 바뀌지 않는 파일
+                .body(file);
     }
 
     /** 내 메시지 수정 → 방에 있는 사람들에게 MESSAGE_UPDATED */

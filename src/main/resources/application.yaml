@@ -16,9 +16,9 @@ spring:
     open-in-view: false
   servlet:
     multipart:
-      # 프로필 사진 업로드 제한 (서비스에서도 2MB 검사)
-      max-file-size: 2MB
-      max-request-size: 3MB
+      # 업로드 제한: 채팅 첨부 10MB (프로필 사진은 서비스에서 2MB로 따로 검사)
+      max-file-size: 10MB
+      max-request-size: 11MB
 
 app:
   # 업로드 파일 저장 폴더 (프로젝트 폴더 기준, git 제외)

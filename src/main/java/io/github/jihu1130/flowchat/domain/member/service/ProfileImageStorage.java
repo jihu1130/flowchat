@@ -80,7 +80,7 @@ public class ProfileImageStorage {
     }
 
     /** 파일 앞부분으로 이미지 형식 판별 */
-    static String detectExtension(byte[] h, int len) {
+    public static String detectExtension(byte[] h, int len) {
         if (len >= 8 && (h[0] & 0xFF) == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G') return "png";
         if (len >= 3 && (h[0] & 0xFF) == 0xFF && (h[1] & 0xFF) == 0xD8 && (h[2] & 0xFF) == 0xFF) return "jpg";
         if (len >= 6 && h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8') return "gif";
