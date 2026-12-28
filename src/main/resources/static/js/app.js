@@ -53,6 +53,7 @@
     atLatest: true,      // 화면 맨 아래가 최신 메시지인지 (검색 결과로 대화 중간에 가면 false)
     loadingNewer: false, // 대화 중간에서 아래로 더 새 메시지 불러오는 중
     bufferedNew: [],     // 대화 중간에 있는 동안 실시간으로 온 메시지 (최신까지 내려가면 붙임)
+    unseenIds: new Set(), // 맨 아래가 최신이지만 위로 올려 보는 동안 아래에 붙은 새 메시지 id (내려가면 비움)
     viewSeq: 0,          // 메시지 목록 요청 번호 (최신/이동을 연달아 누를 때 옛 응답 무시)
     presenceMembers: [], // 현재 방 참여자 [{ id, nickname, profileImageUrl, online }]
     presencePending: null, // 목록을 받는 동안 온 온라인/오프라인 알림 (받는 중이 아니면 null)
@@ -1338,6 +1339,8 @@
     else appendMessage(m);
     scheduleReadMarkers();
     if (nearBottom || isMine(m)) scrollToBottom();
+    else state.unseenIds.add(m.id);
+    updateJumpButton();
     markCurrentRoomRead(); // 보고 있는 방에 온 메시지는 바로 읽음
   }
 
@@ -1389,6 +1392,9 @@
       }
       if (state.currentRoom !== room || seq !== state.viewSeq) return;
       if (state.editing) finishEdit();
+      // 아직 못 본 새 메시지가 화면에서 빠지면 모아 둔 쪽으로 옮겨 개수를 유지
+      state.bufferedNew.push(...state.messages.filter((m) => state.unseenIds.has(m.id) && !list.some((x) => x.id === m.id)));
+      state.unseenIds.clear();
       state.messages = list;
       state.hasMore = list.length > 0; // 앞이 더 있는지는 위로 올려 봐야 앎 (없으면 빈 응답으로 끝)
       state.loadingOlder = false;
@@ -1408,11 +1414,12 @@
     if (!state.atLatest && distanceFromBottom() < 80) loadNewer();
   }
 
-  /** "최신 메시지로" 버튼: 대화 중간이거나, 최신이어도 한 화면 넘게 위에 있을 때 */
+  /** "최신 메시지로" 버튼: 대화 중간이거나, 한 화면 넘게 위에 있거나, 위를 보는 동안 새 메시지가 왔을 때 */
   function updateJumpButton() {
-    const show = !!state.currentRoom && (!state.atLatest || distanceFromBottom() > els.messages.clientHeight * 1.5);
+    if (state.atLatest && distanceFromBottom() < 120) state.unseenIds.clear(); // 맨 아래까지 내려와서 봄
+    const n = state.bufferedNew.length + state.messages.filter((m) => state.unseenIds.has(m.id)).length; // 그새 삭제된 건 빠짐
+    const show = !!state.currentRoom && (n > 0 || !state.atLatest || distanceFromBottom() > els.messages.clientHeight * 1.5);
     els.jumpLatest.hidden = !show;
-    const n = state.bufferedNew.length;
     els.jumpLatest.classList.toggle('has-new', n > 0);
     els.jumpLatestText.textContent = n > 0 ? `새 메시지 ${n > 99 ? '99+' : n}개` : '최신 메시지로';
   }
