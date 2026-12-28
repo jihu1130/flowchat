@@ -77,13 +77,15 @@
     leaveRoom: (roomId) => request('POST', `/api/rooms/${roomId}/leave`),
     /** 단체방 이름 바꾸기 (방장만, 1~30자) */
     renameRoom: (roomId, name) => request('PATCH', `/api/rooms/${roomId}`, { name }),
+    /** 공개 여부 바꾸기 (방장만). visibility: PUBLIC | PRIVATE */
+    changeVisibility: (roomId, visibility) => request('PUT', `/api/rooms/${roomId}/visibility`, { visibility }),
     /** 방장 넘기기 (방장만, 참여자에게만) */
     changeOwner: (roomId, memberId) => request('PUT', `/api/rooms/${roomId}/owner`, { memberId }),
     /** 참여자 [{ id, username, nickname, profileImageUrl, owner, joinedAt }] */
     getRoomMembers: (roomId) => request('GET', `/api/rooms/${roomId}/members`),
     inviteToRoom: (roomId, friendIds) => request('POST', `/api/rooms/${roomId}/members`, { friendIds }),
     kickMember: (roomId, memberId) => request('DELETE', `/api/rooms/${roomId}/members/${memberId}`),
-    /** 공개 방에서 내보내 다시 참여할 수 없는 사람들 (방장만) / 풀기 (방에 넣지는 않음) */
+    /** 공개 방일 때 내보내 다시 참여할 수 없는 사람들 (방장만) / 풀기 (방에 넣지는 않음) */
     getRoomBans: (roomId) => request('GET', `/api/rooms/${roomId}/bans`),
     unbanMember: (roomId, memberId) => request('DELETE', `/api/rooms/${roomId}/bans/${memberId}`),
     /** 친구와의 1:1 방 열기 (있으면 기존 방) */
@@ -327,6 +329,12 @@
       const room = db.rooms.find((r) => r.id === roomId);
       if (room.ownerId !== MOCK_ME) return fail('방장만 이름을 바꿀 수 있습니다', 403);
       room.name = name;
+      return delay(room);
+    },
+    changeVisibility: (roomId, visibility) => {
+      const room = db.rooms.find((r) => r.id === roomId);
+      if (room.ownerId !== MOCK_ME) return fail('방장만 할 수 있습니다', 403);
+      room.visibility = visibility;
       return delay(room);
     },
     changeOwner: () => fail('목업에서는 지원하지 않아요', 400),

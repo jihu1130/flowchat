@@ -325,6 +325,7 @@ mark { background: var(--mark); color: inherit; }
 .room-rename-form { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .modal-card .section-title { margin: 6px 0 -8px; }
 .room-card .people-list { max-height: 220px; overflow-y: auto; }
+#room-visibility-btn { padding-left: 0; }
 .room-delete-box { display: flex; flex-direction: column; gap: 6px; }
 
 .profile-photo { display: flex; align-items: center; gap: 16px; }

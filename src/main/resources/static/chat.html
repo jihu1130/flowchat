@@ -33,12 +33,14 @@
             <button id="room-rename-cancel" class="btn-sm ghost" type="button">취소</button>
           </form>
           <p id="room-modal-sub" class="room-modal-sub"></p>
+          <!-- 방장만 -->
+          <button id="room-visibility-btn" class="link" type="button" hidden></button>
         </div>
         <button id="room-modal-close" class="icon-btn" type="button" aria-label="닫기">×</button>
       </div>
       <h3 class="section-title">참여자 <span id="room-modal-count" class="count"></span></h3>
       <ul id="room-member-list" class="people-list"></ul>
-      <!-- 공개 방의 방장만, 내보낸 사람이 있을 때 -->
+      <!-- 방장만, 내보낸 사람이 있을 때 -->
       <div id="room-ban-box" hidden>
         <h3 class="section-title">내보낸 사람 <span id="room-ban-count" class="count"></span></h3>
         <ul id="room-ban-list" class="people-list"></ul>

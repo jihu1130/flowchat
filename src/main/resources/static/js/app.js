@@ -667,6 +667,8 @@
       renderRooms();
       if (roomModalRoom?.id === room.id) { roomModalRoom = room; loadRoomModal(); } // 목록을 새로 받았으면 다른 객체일 수 있음
       if (state.currentRoom?.id === room.id) { loadReads(room); loadPresence(room); }
+    } else if (e.type === 'ROOM_VISIBILITY_CHANGED') {
+      applyVisibility(e.roomId, e.visibility);
     } else if (e.type === 'ROOM_RENAMED') {
       applyRoomName(e.roomId, e.name);
     } else if (e.type === 'ROOM_DELETED') {
@@ -909,7 +911,7 @@
     try {
       const room = await api.joinRoom(r.id);
       if (addRoom(room)) loadRooms(); // 응답에는 마지막 메시지가 없음
-      showToast(`'${room.name}' 방에 참여했어요`);
+      showToast(`'${room.name}' 방에 참여했어요. 들어온 뒤의 대화만 보여요`);
       loadBrowse();
       openRoom(state.rooms.find((x) => x.id === room.id));
     } catch (err) {
@@ -996,6 +998,39 @@
     }
   });
 
+  // 공개 여부 바꾸기 (방장만)
+  /** 바뀐 공개 여부를 목록·방 제목·열려 있는 방 정보 창에 반영 (목록에 없는 숨긴 방이면 무시) */
+  function applyVisibility(roomId, visibility) {
+    const listed = state.rooms.find((r) => r.id === roomId);
+    if (!listed) return;
+    for (const room of [listed, state.currentRoom, roomModalRoom]) {
+      if (room?.id === roomId) room.visibility = visibility;
+    }
+    renderRooms();
+    if (state.currentRoom?.id === roomId) setRoomHeader(state.currentRoom);
+    if (roomModalRoom?.id === roomId) loadRoomModal();
+  }
+
+  const visibilityBtn = $('room-visibility-btn');
+  visibilityBtn.addEventListener('click', async () => {
+    const room = roomModalRoom;
+    if (!room) return;
+    const toPublic = !isPublicRoom(room);
+    if (!confirm(toPublic
+      ? `'${room.name}' 방을 공개로 바꿀까요?\n누구나 둘러보기에서 찾아 참여할 수 있어요. 지금까지의 대화는 새로 들어온 사람에게 보이지 않아요.`
+      : `'${room.name}' 방을 비공개로 바꿀까요?\n둘러보기에서 빠지고 초대받은 사람만 들어올 수 있어요. 지금 참여자는 그대로예요.`)) return;
+    visibilityBtn.disabled = true;
+    try {
+      const updated = await api.changeVisibility(room.id, toPublic ? 'PUBLIC' : 'PRIVATE');
+      applyVisibility(room.id, updated.visibility);
+      showToast(toPublic ? '공개 방으로 바꿨어요' : '비공개 방으로 바꿨어요');
+    } catch (err) {
+      showToast(err.message || '공개 여부를 바꾸지 못했어요');
+    } finally {
+      visibilityBtn.disabled = false;
+    }
+  });
+
   async function loadRoomModal() {
     const room = roomModalRoom;
     if (!room) return;
@@ -1005,6 +1040,8 @@
       : '비공개 방이에요. 초대받은 사람만 볼 수 있어요';
     $('room-delete-box').hidden = !canDeleteRoom(room);
     renameBtn.hidden = room.ownerId !== myId();
+    visibilityBtn.hidden = room.ownerId !== myId();
+    visibilityBtn.textContent = isPublicRoom(room) ? '비공개로 바꾸기' : '공개로 바꾸기';
     if (renameBtn.hidden) closeRename(); // 입력하는 사이 방장이 바뀐 경우
     loadRoomBans(room);
     try {
@@ -1030,10 +1067,10 @@
     }
   }
 
-  /** 내보낸 사람 목록: 공개 방의 방장에게만. 실시간 알림이 없어 창을 그릴 때마다 새로 받음 */
+  /** 내보낸 사람 목록: 방장에게만 (공개였다가 비공개로 바꾼 방에도 기록이 남음). 실시간 알림이 없어 창을 그릴 때마다 새로 받음 */
   async function loadRoomBans(room) {
     const box = $('room-ban-box');
-    if (!isPublicRoom(room) || room.ownerId !== myId()) { box.hidden = true; return; }
+    if (room.ownerId !== myId()) { box.hidden = true; return; }
     try {
       const bans = await api.getRoomBans(room.id);
       if (roomModalRoom !== room || room.ownerId !== myId()) return;
@@ -1051,7 +1088,7 @@
   async function unbanFromRoom(room, member) {
     try {
       await api.unbanMember(room.id, member.id);
-      showToast(`${member.nickname}님이 다시 참여할 수 있어요`);
+      showToast(isPublicRoom(room) ? `${member.nickname}님이 다시 참여할 수 있어요` : `${member.nickname}님을 내보낸 사람에서 뺐어요`);
       loadRoomBans(room);
     } catch (err) {
       showToast(err.message || '풀지 못했어요');
@@ -1468,7 +1505,10 @@
     state.lastDate = null;
     state.lastSender = null;
     if (state.messages.length === 0) {
-      els.messages.innerHTML = '<div class="empty">아직 주고받은 메시지가 없어요</div>';
+      // 나중에 들어온 사람에게는 참여 전 대화가 오지 않아 빈 방처럼 보임
+      const room = state.currentRoom;
+      const joined = room && !isDirect(room) && room.ownerId !== myId();
+      els.messages.innerHTML = `<div class="empty">${joined ? '아직 보여 줄 메시지가 없어요. 방에 들어온 뒤의 대화만 보여요' : '아직 주고받은 메시지가 없어요'}</div>`;
       return;
     }
     const status = document.createElement('div');
