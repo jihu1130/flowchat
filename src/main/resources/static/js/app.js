@@ -1006,6 +1006,7 @@
     $('room-delete-box').hidden = !canDeleteRoom(room);
     renameBtn.hidden = room.ownerId !== myId();
     if (renameBtn.hidden) closeRename(); // 입력하는 사이 방장이 바뀐 경우
+    loadRoomBans(room);
     try {
       const members = await api.getRoomMembers(room.id);
       if (roomModalRoom !== room) return;
@@ -1026,6 +1027,34 @@
         : [emptyRow(state.friends.length ? '초대할 수 있는 친구가 모두 참여했어요' : '친구를 추가하면 초대할 수 있어요')]));
     } catch (err) {
       showToast(err.message || '참여자를 불러오지 못했어요');
+    }
+  }
+
+  /** 내보낸 사람 목록: 공개 방의 방장에게만. 실시간 알림이 없어 창을 그릴 때마다 새로 받음 */
+  async function loadRoomBans(room) {
+    const box = $('room-ban-box');
+    if (!isPublicRoom(room) || room.ownerId !== myId()) { box.hidden = true; return; }
+    try {
+      const bans = await api.getRoomBans(room.id);
+      if (roomModalRoom !== room || room.ownerId !== myId()) return;
+      $('room-ban-count').textContent = bans.length;
+      $('room-ban-list').replaceChildren(...bans.map((m) => personRow({ ...m, statusMessage: null }, [
+        button('풀기', 'btn-sm primary', () => unbanFromRoom(room, m)),
+      ])));
+      box.hidden = !bans.length;
+    } catch (err) {
+      box.hidden = true;
+      console.error(err);
+    }
+  }
+
+  async function unbanFromRoom(room, member) {
+    try {
+      await api.unbanMember(room.id, member.id);
+      showToast(`${member.nickname}님이 다시 참여할 수 있어요`);
+      loadRoomBans(room);
+    } catch (err) {
+      showToast(err.message || '풀지 못했어요');
     }
   }
 
@@ -1057,7 +1086,10 @@
   }
 
   async function kickFromRoom(room, member) {
-    if (!confirm(`${member.nickname}님을 이 방에서 내보낼까요?\n다시 들어오려면 초대(공개 방은 참여)가 필요해요.`)) return;
+    const note = isPublicRoom(room)
+      ? '내보내면 다시 참여할 수 없어요. 나중에 방 정보에서 풀어 줄 수 있어요.'
+      : '다시 들어오려면 초대가 필요해요.';
+    if (!confirm(`${member.nickname}님을 이 방에서 내보낼까요?\n${note}`)) return;
     try {
       await api.kickMember(room.id, member.id);
       showToast(`${member.nickname}님을 내보냈어요`);

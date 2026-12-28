@@ -83,6 +83,9 @@
     getRoomMembers: (roomId) => request('GET', `/api/rooms/${roomId}/members`),
     inviteToRoom: (roomId, friendIds) => request('POST', `/api/rooms/${roomId}/members`, { friendIds }),
     kickMember: (roomId, memberId) => request('DELETE', `/api/rooms/${roomId}/members/${memberId}`),
+    /** 공개 방에서 내보내 다시 참여할 수 없는 사람들 (방장만) / 풀기 (방에 넣지는 않음) */
+    getRoomBans: (roomId) => request('GET', `/api/rooms/${roomId}/bans`),
+    unbanMember: (roomId, memberId) => request('DELETE', `/api/rooms/${roomId}/bans/${memberId}`),
     /** 친구와의 1:1 방 열기 (있으면 기존 방) */
     openDirect: (friendId) => request('POST', '/api/rooms/direct', { friendId }),
     /** 단체방 삭제 (모두에게서, 방장·공개 방은 관리자도) */
@@ -330,6 +333,8 @@
     getRoomMembers: () => delay([{ id: MOCK_ME, username: db.me.username, nickname: db.me.nickname, profileImageUrl: null, owner: true }]),
     inviteToRoom: (roomId) => delay(db.rooms.find((r) => r.id === roomId)),
     kickMember: () => delay(null),
+    getRoomBans: () => delay([]),
+    unbanMember: () => delay(null),
     openDirect: (friendId) => {
       let room = db.rooms.find((r) => r.type === 'DIRECT' && r.partner?.id === friendId);
       if (!room) {
