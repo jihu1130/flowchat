@@ -62,6 +62,7 @@
     unsubscribeTyping: null,
     reads: new Map(),    // 현재 방 참여자 memberId → 읽은 마지막 메시지 id (읽음 표시용)
     unsubscribeReads: null,
+    drafts: new Map(),   // 방 id → 보내지 않고 쓰다 만 글 (다른 방에 가 있는 동안 보관)
     editing: null,       // 입력창에서 수정 중인 메시지 { id, roomId, original, draft }
     typers: new Map(),   // 입력 중인 다른 사람 memberId → { nickname, timer }
     typingSentAt: 0,     // 내가 마지막으로 "입력 중"을 보낸 시각 (0 = 안 보내는 중)
@@ -602,6 +603,7 @@
   function closeRoom() {
     if (roomModalRoom) closeRoomModal();
     finishEdit();
+    switchDraft(null);
     state.unsubscribe?.();
     state.unsubscribe = null;
     resetMembers();
@@ -1699,6 +1701,7 @@
   async function openRoom(room) {
     if (!room) return;
     if (state.editing && state.editing.roomId !== room.id) finishEdit();
+    switchDraft(room.id);
     state.unsubscribe?.();
     resetMembers();
     state.currentRoom = room;
@@ -1984,6 +1987,34 @@
 
   els.msgForm.addEventListener('submit', (e) => { e.preventDefault(); sendMessage(); });
 
+  /** 방을 옮길 때(null이면 닫을 때): 쓰던 글은 그 방 것으로 보관하고, 옮겨 갈 방에서 쓰던 글을 꺼냄. 수정 중이면 먼저 끝낼 것 */
+  function switchDraft(nextRoomId) {
+    const prevId = state.currentRoom?.id ?? null;
+    if (prevId === nextRoomId) return; // 재연결 등으로 같은 방을 다시 열 때는 그대로
+    if (prevId != null) {
+      if (els.msgInput.value.trim()) state.drafts.set(prevId, els.msgInput.value);
+      else state.drafts.delete(prevId);
+    }
+    els.msgInput.value = state.drafts.get(nextRoomId) ?? '';
+    autoResize();
+  }
+
+  /** 파일 설명으로 보낸 글만 지움. 올리는 동안 이어 쓴 글, 옮겨 간 다른 방의 글, 수정 중인 글은 그대로 둠 */
+  function clearSentCaption(roomId, caption) {
+    const rest = (text = '') => (text.trimStart().startsWith(caption) ? text.trimStart().slice(caption.length).trimStart() : text);
+    if (state.currentRoom?.id !== roomId) {
+      const left = rest(state.drafts.get(roomId));
+      if (left) state.drafts.set(roomId, left);
+      else state.drafts.delete(roomId);
+    } else if (state.editing) {
+      state.editing.draft = rest(state.editing.draft);
+    } else {
+      els.msgInput.value = rest(els.msgInput.value);
+      autoResize();
+      if (!els.msgInput.value) stopMyTyping();
+    }
+  }
+
   // ---------- 사진·파일 보내기 ----------
   const MAX_ATTACHMENT = 10 * 1024 * 1024;
   let uploading = 0;
@@ -2003,7 +2034,7 @@
       els.attachBtn.disabled = true;
       try {
         const saved = await api.sendAttachment(room.id, file, caption);
-        if (caption) { els.msgInput.value = ''; autoResize(); stopMyTyping(); caption = ''; }
+        if (caption) { clearSentCaption(room.id, caption); caption = ''; }
         // 실시간 알림보다 응답이 먼저 오면 바로 그림 (같은 id가 오면 구독 쪽에서 무시)
         if (state.currentRoom === room) addLiveMessage(saved);
       } catch (err) {
