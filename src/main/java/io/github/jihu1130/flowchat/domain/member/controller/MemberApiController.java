@@ -1,10 +1,12 @@
 package io.github.jihu1130.flowchat.domain.member.controller;
 
+import io.github.jihu1130.flowchat.domain.admin.SessionKicker;
 import io.github.jihu1130.flowchat.domain.member.dto.MeResponse;
 import io.github.jihu1130.flowchat.domain.member.dto.PasswordChangeRequest;
 import io.github.jihu1130.flowchat.domain.member.dto.ProfileUpdateRequest;
 import io.github.jihu1130.flowchat.domain.member.service.MemberService;
 import io.github.jihu1130.flowchat.domain.member.service.ProfileService;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -23,6 +25,7 @@ public class MemberApiController {
 
     private final MemberService memberService;
     private final ProfileService profileService;
+    private final SessionKicker sessionKicker;
 
     /** 현재 로그인한 사용자 정보. 로그인 안 했으면(skip-login 모드 등) 204 No Content */
     @GetMapping
@@ -40,12 +43,14 @@ public class MemberApiController {
         return profileService.updateProfile(requireLogin(user), request);
     }
 
-    /** 비밀번호 변경 (현재 비밀번호 확인). 성공 시 204 */
+    /** 비밀번호 변경 (현재 비밀번호 확인). 성공 시 204. 지금 로그인만 남기고 다른 기기·브라우저의 로그인은 모두 끊음 */
     @PutMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(@Valid @RequestBody PasswordChangeRequest request,
-                               @AuthenticationPrincipal UserDetails user) {
-        profileService.changePassword(requireLogin(user), request);
+                               @AuthenticationPrincipal UserDetails user, HttpSession session) {
+        String username = requireLogin(user);
+        profileService.changePassword(username, request);
+        sessionKicker.kickExcept(username, session.getId(), "비밀번호가 변경되었습니다. 다시 로그인해 주세요");
     }
 
     /** 프로필 사진 올리기 (multipart, 필드명 file, 2MB 이하 PNG/JPG/GIF/WEBP) */

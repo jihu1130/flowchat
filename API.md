@@ -29,6 +29,7 @@
 ### 비밀번호 변경
 `PUT /api/me/password` 요청: `{ "currentPassword": "...", "newPassword": "..." }` → `204`
 - 현재 비밀번호가 틀리면 400, 새 비밀번호는 8자 이상이고 현재와 달라야 함
+- 바꾸면 **지금 로그인만 남고** 다른 기기·브라우저의 로그인은 모두 끊김: 그쪽 화면에는 `/user/queue/account` 로 `SIGNED_OUT`, 약 1초 뒤 서버가 WebSocket도 닫음
 
 ### 프로필 사진
 - `POST /api/me/profile-image` (multipart, 필드명 `file`) → 바뀐 내 정보
@@ -245,7 +246,7 @@
 | SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) + 수정/삭제 알림 — 1:1 방은 참여자만 구독 가능 |
 | SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 이 방 참여자가 온라인/오프라인이 됨 `{ "type": "ONLINE", "roomId": 1, "memberId": 5 }` — 참여자만 |
 | SEND | `/app/chat.typing` | 입력 중 알림 `{"roomId":1,"typing":true}` — 입력하는 동안 3초마다, 멈추거나 전송하면 `typing:false` |
-| SUBSCRIBE | `/user/queue/account` | 나에게만: 정지/권한 변경으로 로그아웃됨 `{ "type": "SIGNED_OUT", "reason" }` |
+| SUBSCRIBE | `/user/queue/account` | 나에게만: 정지/권한 변경, 다른 곳에서 비밀번호 변경으로 로그아웃됨 `{ "type": "SIGNED_OUT", "reason" }` |
 | SUBSCRIBE | `/topic/rooms/{roomId}/reads` | 누가 어디까지 읽었는지 `{ "roomId", "memberId", "lastReadMessageId" }` — 참여자만 |
 | SUBSCRIBE | `/topic/rooms/{roomId}/typing` | `{"roomId":1,"memberId":7,"nickname":"민수","typing":true}` — 5초간 소식 없으면 멈춘 것으로 간주. 1:1 방은 참여자만 |
 | SUBSCRIBE | `/user/queue/rooms` | **나에게만**: 내 목록의 방 생김/삭제/나감, 참여자 변경, 새 메시지 알림 (참여한 방만) |

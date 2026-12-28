@@ -7,6 +7,10 @@ import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
+import org.springframework.web.socket.server.support.HttpSessionHandshakeInterceptor;
+
+import java.util.List;
 
 /**
  * WebSocket(STOMP) 설정. 프론트(static/js/api.js)와의 약속은 API.md 참고.
@@ -22,10 +26,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final StompAuthorizationInterceptor authorizationInterceptor;
     private final RoomSubscriptionGuard roomSubscriptionGuard;
+    private final WebSocketSessionTracker sessionTracker;
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws")
+                // 어느 로그인(HTTP 세션)에서 연 연결인지 id만 기록 → 그 로그인만 골라 끊을 수 있게
+                .addInterceptors(new HttpSessionHandshakeInterceptor(List.of()))
                 // 같은 출처(현재 서버)에서 연 페이지만 허용. 다른 도메인 프론트를 쓰면 여기 추가.
                 .setAllowedOriginPatterns("http://localhost:*");
     }
@@ -38,6 +45,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.setApplicationDestinationPrefixes("/app");
         // convertAndSendToUser(username, "/queue/x") → 그 사용자의 /user/queue/x 구독으로 전달
         registry.setUserDestinationPrefix("/user");
+    }
+
+    /** 열린 연결을 기억해 두었다가 로그인을 끊을 때 함께 닫음 */
+    @Override
+    public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
+        registration.addDecoratorFactory(sessionTracker);
     }
 
     /** 클라이언트가 보내는 SEND/SUBSCRIBE 권한 검사 (통과한 SUBSCRIBE는 나간 방 차단도 해제) */
