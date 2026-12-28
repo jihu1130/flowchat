@@ -16,7 +16,7 @@
     roomModal: $('room-modal'), roomModalTitle: $('room-modal-title'), roomModalSub: $('room-modal-sub'),
     roomModalClose: $('room-modal-close'), roomModalCount: $('room-modal-count'),
     roomMemberList: $('room-member-list'), roomInviteList: $('room-invite-list'), roomLeave: $('room-leave'),
-    searchForm: $('friend-search-form'), searchInput: $('friend-search-input'), searchResult: $('friend-search-result'),
+    friendSearchForm: $('friend-search-form'), friendSearchInput: $('friend-search-input'), friendSearchResult: $('friend-search-result'),
     receivedList: $('received-list'), sentList: $('sent-list'), friendList: $('friend-list'),
     receivedCount: $('received-count'), sentCount: $('sent-count'), friendCount: $('friend-count'),
     roomAvatar: $('room-avatar'), roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
@@ -27,7 +27,7 @@
     jumpLatest: $('jump-latest'), jumpLatestText: $('jump-latest-text'),
     attachBtn: $('attach-btn'), attachInput: $('attach-input'), sendBtn: $('send-btn'), charOver: $('char-over'),
     editBanner: $('edit-banner'), editPreview: $('edit-preview'), editCancel: $('edit-cancel'),
-    typingIndicator: $('typing-indicator'),
+    typingIndicator: $('typing-indicator'), mentionList: $('mention-list'),
     toast: $('toast'),
     membersBtn: $('members-btn'), membersCount: $('members-count'), membersList: $('members-list'),
     profileModal: $('profile-modal'), profileClose: $('profile-close'), profileAvatar: $('profile-avatar'),
@@ -315,7 +315,7 @@
       await fn();
       if (successText) showToast(successText);
       await loadFriends();
-      if (els.searchInput.value.trim()) searchMember(els.searchInput.value.trim());
+      if (els.friendSearchInput.value.trim()) searchMember(els.friendSearchInput.value.trim());
     } catch (err) {
       showToast(err.message || '요청을 처리하지 못했어요');
     }
@@ -323,14 +323,14 @@
 
   /** 아이디 검색: 비슷한 순으로 여러 명 (abc → abcd, abd → abcd 도 뒤쪽에) */
   async function searchMember(query) {
-    els.searchResult.replaceChildren();
+    els.friendSearchResult.replaceChildren();
     try {
       const results = await api.searchMember(query);
       if (!results.length) {
         const p = document.createElement('p');
         p.className = 'search-empty';
         p.textContent = '비슷한 아이디의 회원이 없어요';
-        els.searchResult.replaceChildren(p);
+        els.friendSearchResult.replaceChildren(p);
         return;
       }
       const list = document.createElement('ul');
@@ -347,17 +347,17 @@
         // 검색 결과에서는 상태 메시지 대신 아이디를 보여 줘야 어떤 아이디가 걸렸는지 알 수 있음
         return personRow({ ...m, statusMessage: null }, actions);
       }));
-      els.searchResult.replaceChildren(list);
+      els.friendSearchResult.replaceChildren(list);
     } catch (err) {
       const p = document.createElement('p');
       p.className = 'search-empty';
       p.textContent = err.message || '검색하지 못했어요';
-      els.searchResult.replaceChildren(p);
+      els.friendSearchResult.replaceChildren(p);
     }
   }
-  els.searchForm.addEventListener('submit', (e) => {
+  els.friendSearchForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const q = els.searchInput.value.trim();
+    const q = els.friendSearchInput.value.trim();
     if (q) searchMember(q);
   });
 
@@ -371,7 +371,7 @@
     if (text) showToast(text);
     loadFriends();
     // 검색 결과 카드의 버튼(요청 취소/수락 등)도 최신 관계로
-    if (els.searchResult.childElementCount && els.searchInput.value.trim()) searchMember(els.searchInput.value.trim());
+    if (els.friendSearchResult.childElementCount && els.friendSearchInput.value.trim()) searchMember(els.friendSearchInput.value.trim());
   }
 
   /** 친구와 1:1 채팅 시작 (있으면 기존 방) */
@@ -432,6 +432,15 @@
 
     // 안 읽은 메시지 수 (지금 보고 있는 방은 표시 안 함)
     const unread = state.currentRoom?.id === room.id ? 0 : (room.unreadCount || 0);
+    if (unread > 0 && room.mentionCount > 0) {
+      const at = document.createElement('span');
+      at.className = 'mention-badge';
+      at.textContent = '@';
+      at.title = `나를 멘션한 메시지 ${room.mentionCount}개`;
+      at.setAttribute('role', 'img');
+      at.setAttribute('aria-label', at.title);
+      li.append(at);
+    }
     if (unread > 0) {
       const badge = document.createElement('span');
       badge.className = 'unread-badge';
@@ -518,6 +527,10 @@
       const room = state.rooms.find((r) => r.id === e.roomId);
       if (room) {
         room.unreadCount = (room.unreadCount || 0) + 1;
+        if (e.mentionedIds?.includes(myId())) {
+          room.mentionCount = (room.mentionCount || 0) + 1;
+          showToast(isDirect(room) ? `${roomName(room)}님이 나를 멘션했어요` : `'${room.name}' 방에서 나를 멘션했어요`);
+        }
         renderRooms();
       } else {
         loadRooms(); // 목록에 없는 방(방금 생긴 1:1 방 등) → 목록 새로 받기
@@ -645,7 +658,7 @@
       state.rooms = await api.getRooms();
       // 보고 있는 방은 읽은 것으로 표시 (서버 반영이 늦어도 배지가 뜨지 않게)
       const current = state.rooms.find((r) => r.id === state.currentRoom?.id);
-      if (current) current.unreadCount = 0;
+      if (current) { current.unreadCount = 0; current.mentionCount = 0; }
       renderRooms();
     } catch (err) {
       console.error(err);
@@ -891,7 +904,8 @@
     const mine = isMine(m);
     const first = senderKey(m) !== state.lastSender; // 같은 사람의 연속 메시지 중 첫 번째
     const wrap = document.createElement('div');
-    wrap.className = 'msg' + (mine ? ' mine' : '') + (first ? ' first' : '');
+    wrap.className = 'msg' + (mine ? ' mine' : '') + (first ? ' first' : '')
+      + (state.editing?.id === m.id ? ' editing' : ''); // 수정 중에 목록을 다시 그려도 표시 유지
 
     if (!mine) {
       // 첫 메시지에만 사진/이름, 이어지는 메시지는 같은 폭의 빈 자리로 정렬
@@ -916,6 +930,33 @@
 
   const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
+  // 글에서 @아이디 찾기. 서버 MentionParser와 같은 규칙 (4~20자, 앞에 글자가 붙으면 이메일 등이라 제외, 문장 끝 마침표 제외)
+  const MENTION_RE = /@([A-Za-z0-9_.]{4,25})/g;
+  const ID_CHAR = /[A-Za-z0-9_.@]/;
+  const mentionsMe = (m) => (m.mentions || []).some((x) => x.id === myId());
+
+  /** 글 조각: 실제로 멘션된 @아이디만 "@닉네임" 칩으로, 나머지는 글자 그대로 (모두 textContent로만 넣음) */
+  function contentWithMentions(m) {
+    const frag = document.createDocumentFragment();
+    const text = m.content;
+    const byUsername = new Map((m.mentions || []).map((x) => [x.username.toLowerCase(), x]));
+    let from = 0;
+    for (const hit of byUsername.size ? text.matchAll(MENTION_RE) : []) {
+      if (hit.index > 0 && ID_CHAR.test(text[hit.index - 1])) continue;
+      const username = hit[1].replace(/\.+$/, '');
+      const member = byUsername.get(username.toLowerCase());
+      if (!member) continue;
+      const chip = document.createElement('span');
+      chip.className = 'mention' + (member.id === myId() ? ' me' : '');
+      chip.textContent = `@${member.nickname}`;
+      chip.title = `@${member.username}`;
+      frag.append(text.slice(from, hit.index), chip);
+      from = hit.index + 1 + username.length;
+    }
+    frag.append(text.slice(from));
+    return frag;
+  }
+
   /** 말풍선: 글 / 사진(누르면 원본) / 파일 카드(누르면 다운로드). 사용자 값은 모두 textContent·속성으로만 넣음 */
   function buildBubble(m) {
     const bubble = document.createElement('div');
@@ -925,7 +966,8 @@
       return bubble;
     }
     const a = m.attachment;
-    bubble.className = 'bubble' + (a ? ` has-attachment ${a.type === 'IMAGE' ? 'is-image' : 'is-file'}` : '');
+    bubble.className = 'bubble' + (a ? ` has-attachment ${a.type === 'IMAGE' ? 'is-image' : 'is-file'}` : '')
+      + (mentionsMe(m) ? ' mentions-me' : '');
     if (a?.type === 'IMAGE') {
       const link = document.createElement('a');
       link.href = a.url;
@@ -964,7 +1006,7 @@
     if (m.content) {
       const text = document.createElement(a ? 'div' : 'span');
       if (a) text.className = 'attach-caption';
-      text.textContent = m.content; // textContent로 XSS 방지
+      text.append(contentWithMentions(m)); // HTML로 넣지 않음 (XSS 방지)
       bubble.append(text);
     }
     return bubble;
@@ -1003,14 +1045,38 @@
   /** 수정/삭제 결과 반영 (내가 한 것 + 다른 사람의 실시간 알림 모두) */
   function applyMessageChange(m) {
     const i = state.messages.findIndex((x) => x.id === m.id);
-    if (i < 0) return; // 화면에 없는(아직 안 불러온) 메시지
+    if (i < 0) { restoreMessage(m); return; }
     state.messages[i] = m;
     const el = messageEl(m.id);
     el?.querySelector('.row')?.replaceWith(buildRow(m));
     scheduleReadMarkers();
   }
 
-  /** 말풍선 자리에서 바로 수정 (Enter 저장, Shift+Enter 줄바꿈, Esc 취소) */
+  /**
+   * 화면에 없던 메시지가 수정됨 = "나에게서 삭제"했던 메시지가 다시 보이게 된 것 → id 순서에 맞는 자리에 끼워 넣기.
+   * 아직 안 불러온 범위(더 이전, 또는 대화 중간을 볼 때 더 이후)면 무시: 스크롤해서 불러올 때 서버가 줌
+   */
+  function restoreMessage(m) {
+    if (m.deleted || m.roomId !== state.currentRoom?.id) return;
+    const list = state.messages;
+    if (state.hasMore && (!list.length || m.id < list[0].id)) return;
+    if (!state.atLatest && (!list.length || m.id > list[list.length - 1].id)) return;
+
+    const stickToBottom = state.atLatest && distanceFromBottom() < 120;
+    // 화면 맨 위에 보이는 메시지를 기준으로 보던 위치 유지
+    const top = els.messages.getBoundingClientRect().top;
+    const anchor = [...els.messages.querySelectorAll('.msg')].find((el) => el.getBoundingClientRect().bottom > top);
+    const anchorTop = anchor?.getBoundingClientRect().top;
+
+    const at = list.findIndex((x) => x.id > m.id);
+    list.splice(at < 0 ? list.length : at, 0, m);
+    renderMessages();
+    if (stickToBottom) scrollToBottom();
+    else if (anchor) els.messages.scrollTop += messageEl(anchor.dataset.id).getBoundingClientRect().top - anchorTop;
+    updateJumpButton();
+    markCurrentRoomRead();
+  }
+
   // ---------- 메시지 수정 (인스타 DM처럼 아래 입력창에서) ----------
   /** 수정 시작: 입력창에 원래 내용을 넣고, 쓰던 글은 보관 → 끝나면 되돌려 줌 */
   function startEdit(m) {
@@ -1577,10 +1643,12 @@
       }
       els.membersList.append(li);
     }
+    if (document.activeElement === els.msgInput) updateMention(); // 참여자가 바뀌면 열려 있는 멘션 목록도
   }
 
   function resetMembers() {
     resetTyping();
+    closeMention();
     state.unsubscribeReads?.();
     state.unsubscribeReads = null;
     state.reads = new Map();
@@ -1620,7 +1688,7 @@
     els.msgForm.hidden = false;
     els.app.classList.add('in-room');
     const listed = state.rooms.find((r) => r.id === room.id);
-    if (listed) listed.unreadCount = 0; // 들어왔으니 배지 제거
+    if (listed) { listed.unreadCount = 0; listed.mentionCount = 0; } // 들어왔으니 배지 제거
     renderRooms();
 
     closeSearch();
@@ -1774,6 +1842,106 @@
     renderTyping();
   }
 
+  // ---------- 멘션 자동완성 ----------
+  // 입력창에서 @를 치면 방 참여자 목록. 고르면 "@아이디 "를 넣음 (저장·판별은 서버가 글에서 찾아서 함)
+  const mention = { start: -1, items: [], index: 0, dismissed: -1 }; // dismissed: Esc로 닫은 @ 위치 (그 @에서는 다시 안 염)
+
+  /** 커서 바로 앞이 "@글자"면 { start, query }, 아니면 null */
+  function mentionQuery() {
+    const { value, selectionStart: caret, selectionEnd } = els.msgInput;
+    if (caret !== selectionEnd) return null;
+    const hit = /(?:^|[^A-Za-z0-9_.@])@([^\s@]{0,20})$/.exec(value.slice(0, caret));
+    return hit && { start: caret - hit[1].length - 1, query: hit[1].toLowerCase() };
+  }
+
+  /** 앞부분이 맞는 사람 먼저, 그다음 포함. 안 맞으면 -1 */
+  function mentionRank(m, query) {
+    const names = [m.username.toLowerCase(), m.nickname.toLowerCase()];
+    if (names.some((n) => n.startsWith(query))) return 0;
+    return names.some((n) => n.includes(query)) ? 1 : -1;
+  }
+
+  function updateMention() {
+    const q = mentionQuery();
+    if (!q) mention.dismissed = -1;
+    if (!q || q.start === mention.dismissed) { closeMention(); return; }
+    const items = state.presenceMembers
+      .filter((m) => m.id !== myId())
+      .map((m) => ({ m, rank: mentionRank(m, q.query) }))
+      .filter((x) => x.rank >= 0)
+      .sort((a, b) => a.rank - b.rank || a.m.nickname.localeCompare(b.m.nickname, 'ko'))
+      .map((x) => x.m);
+    // 아이디를 끝까지 다 쳤으면 고를 게 없으니 닫음 → Enter가 바로 전송
+    if (!items.length || (items.length === 1 && items[0].username.toLowerCase() === q.query)) { closeMention(); return; }
+    const prevId = els.mentionList.hidden ? null : mention.items[mention.index]?.id;
+    mention.start = q.start;
+    mention.items = items;
+    els.mentionList.replaceChildren(...items.map(mentionItem));
+    els.mentionList.hidden = false;
+    focusMention(Math.max(0, items.findIndex((m) => m.id === prevId)));
+  }
+
+  function mentionItem(m, i) {
+    const li = document.createElement('li');
+    li.id = `mention-${m.id}`;
+    li.setAttribute('role', 'option');
+    const name = document.createElement('strong');
+    name.textContent = m.nickname;
+    const id = document.createElement('small');
+    id.textContent = `@${m.username}`;
+    li.append(avatar(m.nickname, m.profileImageUrl, 'sm'), name, id);
+    li.addEventListener('mousedown', (e) => e.preventDefault()); // 입력창 포커스 유지
+    li.addEventListener('click', () => pickMention(i));
+    return li;
+  }
+
+  function focusMention(i) {
+    const n = mention.items.length;
+    mention.index = (i + n) % n;
+    [...els.mentionList.children].forEach((li, j) => {
+      li.setAttribute('aria-selected', String(j === mention.index));
+      if (j === mention.index) {
+        li.scrollIntoView({ block: 'nearest' });
+        els.msgInput.setAttribute('aria-activedescendant', li.id);
+      }
+    });
+  }
+
+  function pickMention(i) {
+    const input = els.msgInput;
+    const end = input.selectionStart;
+    const space = /^\s/.test(input.value.slice(end)) ? '' : ' '; // 이미 공백이 있으면 또 넣지 않음
+    input.setRangeText(`@${mention.items[i].username}${space}`, mention.start, end, 'end');
+    closeMention();
+    input.focus();
+    onComposerInput();
+  }
+
+  function closeMention() {
+    els.mentionList.hidden = true;
+    mention.items = [];
+    els.msgInput.removeAttribute('aria-activedescendant');
+  }
+
+  /** 목록이 열려 있을 때의 키. 처리했으면 true (전송·수정 취소로 넘어가지 않음) */
+  function onMentionKey(e) {
+    if (els.mentionList.hidden || e.isComposing) return false;
+    if (e.key === 'ArrowDown') focusMention(mention.index + 1);
+    else if (e.key === 'ArrowUp') focusMention(mention.index - 1);
+    else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) pickMention(mention.index);
+    else if (e.key === 'Escape') { mention.dismissed = mention.start; closeMention(); }
+    else return false;
+    e.preventDefault();
+    return true;
+  }
+
+  els.msgInput.addEventListener('input', updateMention);
+  els.msgInput.addEventListener('click', updateMention);
+  els.msgInput.addEventListener('keyup', (e) => {
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) updateMention();
+  });
+  els.msgInput.addEventListener('blur', closeMention);
+
   function sendMessage() {
     if (!checkLength()) return; // 길이를 가장 먼저 확인 (수정도 같음)
     if (state.editing) { saveEdit(); return; }
@@ -1852,6 +2020,7 @@
     sendFiles([...e.dataTransfer.files]);
   });
   els.msgInput.addEventListener('keydown', (e) => {
+    if (onMentionKey(e)) return; // 멘션 목록이 열려 있으면 Enter는 전송이 아니라 선택
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); }
     else if (e.key === 'Escape' && state.editing) { e.preventDefault(); finishEdit(); }
     else if (e.key === 'ArrowUp' && !state.editing && !els.msgInput.value) { e.preventDefault(); editLastMine(); }

@@ -174,19 +174,19 @@
     9: { id: 9, username: 'jiwoo', nickname: '지우', statusMessage: '여행 중 ✈️', profileImageUrl: null },
   };
   const db = {
-    me: { id: MOCK_ME, username: 'me', nickname: '나', statusMessage: '목업 모드', profileImageUrl: null },
+    me: { id: MOCK_ME, username: 'mockme', nickname: '나', statusMessage: '목업 모드', profileImageUrl: null },
     friends: [7],
     received: [{ requestId: 31, member: people[8], createdAt: now() }],
     sent: [],
     rooms: [
       { id: 3, name: '1:1', type: 'DIRECT', ownerId: 7, partner: people[7], createdAt: now(), unreadCount: 1 },
-      { id: 2, name: '스프링 스터디', type: 'GROUP', visibility: 'PUBLIC', memberCount: 3, ownerId: 7, partner: null, createdAt: now(), unreadCount: 3 },
+      { id: 2, name: '스프링 스터디', type: 'GROUP', visibility: 'PUBLIC', memberCount: 3, ownerId: 7, partner: null, createdAt: now(), unreadCount: 3, mentionCount: 1 },
       { id: 1, name: '자유채팅', type: 'GROUP', visibility: 'PRIVATE', memberCount: 2, ownerId: MOCK_ME, partner: null, createdAt: now(), unreadCount: 0 },
     ],
     messages: [
       { id: 1, roomId: 1, senderId: 7, sender: '민수', content: '안녕하세요!', sentAt: '2026-12-20T21:10:00' },
       { id: 2, roomId: 1, senderId: 8, sender: '서연', content: '반가워요 👋', sentAt: '2026-12-21T09:02:00' },
-      { id: 3, roomId: 2, senderId: 7, sender: '민수', content: 'WebSocket 설정 어떻게 하셨어요?', sentAt: now() },
+      { id: 3, roomId: 2, senderId: 7, sender: '민수', content: '@mockme WebSocket 설정 어떻게 하셨어요?', sentAt: now() },
       { id: 4, roomId: 3, senderId: 7, sender: '민수', content: '내일 스터디 몇 시예요?', sentAt: now() },
     ],
   };
@@ -203,6 +203,15 @@
   // 기존 샘플 메시지가 가장 최근이 되도록 id를 뒤로 미룸
   db.messages.filter((m) => m.id < 1000).forEach((m) => { m.id += 2000; });
   db.messages.sort((a, b) => a.id - b.id);
+
+  /** 서버 MentionParser처럼: 글의 @아이디 중 (목업) 회원만, 보낸 사람 자신은 제외 */
+  function mockMentions(content, senderId) {
+    const names = [...(content || '').matchAll(/(^|[^A-Za-z0-9_.@])@([A-Za-z0-9_.]{4,20})/g)].map((x) => x[2].replace(/\.+$/, '').toLowerCase());
+    return [db.me, ...Object.values(people)]
+      .filter((p) => p.id !== senderId && names.includes(p.username))
+      .map(({ id, username, nickname }) => ({ id, username, nickname }));
+  }
+  db.messages.forEach((m) => { m.mentions = mockMentions(m.content, m.senderId); });
 
   const listeners = {};
   const roomListListeners = new Set();
@@ -303,13 +312,14 @@
     },
     editMessage: (roomId, messageId, content) => mockChangeMessage(roomId, messageId, (m) => {
       m.content = content.trim();
+      m.mentions = mockMentions(m.content, m.senderId);
       m.editedAt = now();
     }, 'MESSAGE_UPDATED'),
     sendAttachment(roomId, file, content) {
       const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
       const saved = {
         id: ++seq, roomId, senderId: MOCK_ME, sender: db.me.nickname, senderProfileImageUrl: db.me.profileImageUrl,
-        content: content || '', sentAt: now(), editedAt: null, deleted: false,
+        content: content || '', sentAt: now(), editedAt: null, deleted: false, mentions: mockMentions(content, MOCK_ME),
         attachment: { type: image ? 'IMAGE' : 'FILE', name: file.name, size: file.size, url: URL.createObjectURL(file) },
       };
       db.messages.push(saved);
@@ -326,7 +336,7 @@
     }, 'MESSAGE_DELETED'),
     markRead: (roomId) => {
       const room = db.rooms.find((r) => r.id === roomId);
-      if (room) room.unreadCount = 0;
+      if (room) { room.unreadCount = 0; room.mentionCount = 0; }
       return delay(null);
     },
     getReads: () => delay([]),
@@ -374,6 +384,7 @@
           const saved = {
             ...message, id: ++seq, senderId: MOCK_ME, sender: db.me.nickname,
             senderProfileImageUrl: db.me.profileImageUrl, sentAt: now(),
+            mentions: mockMentions(message.content, MOCK_ME),
           };
           db.messages.push(saved);
           setTimeout(() => (listeners[message.roomId] || []).forEach((fn) => fn(structuredClone(saved))), 200);

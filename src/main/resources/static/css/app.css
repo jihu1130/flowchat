@@ -270,6 +270,7 @@ input, textarea, select { font: inherit; color: inherit; }
 
 /* ---------- 입력창 ---------- */
 .composer {
+  position: relative; /* 멘션 목록 위치 기준 */
   display: flex; align-items: flex-end; gap: 8px; padding: 12px 16px 14px;
   background: var(--paper); border-top: 1px solid var(--line-soft);
 }
@@ -512,6 +513,33 @@ input, textarea, select { font: inherit; color: inherit; }
 }
 .composer.over-limit textarea { border-color: #e2a597; }
 .composer.over-limit button[type=submit] { opacity: .55; }
+
+/* ---------- 멘션 (@아이디) ---------- */
+.mention { font-weight: 700; color: var(--pine); background: var(--pine-soft); border-radius: 6px; padding: 1px 4px; }
+.mention.me { background: var(--marigold); color: var(--text); }
+.msg.mine .mention { background: rgba(255, 255, 255, .18); color: #fff; }
+/* 나를 멘션한 메시지. 사진 메시지는 말풍선이 투명하므로 설명 글에 */
+.msg:not(.mine) .bubble.mentions-me:not(.is-image),
+.msg:not(.mine) .bubble.is-image.mentions-me .attach-caption { background: var(--marigold-soft); border-color: #f3d58a; }
+
+.mention-badge {
+  flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--pine); color: #fff; font-size: 12px; font-weight: 800; line-height: 1;
+  display: grid; place-items: center;
+}
+
+.mention-list {
+  position: absolute; left: 16px; bottom: calc(100% + 6px); z-index: 7;
+  width: min(300px, calc(100% - 32px)); max-height: 232px; overflow-y: auto;
+  margin: 0; padding: 5px; list-style: none;
+  background: var(--paper); border: 1px solid var(--line-soft); border-radius: var(--r-field);
+  box-shadow: var(--shadow-pop);
+}
+.mention-list li { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 8px; cursor: pointer; }
+.mention-list li:hover { background: var(--mist); }
+.mention-list li[aria-selected="true"] { background: var(--pine-soft); }
+.mention-list strong { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-list small { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted); }
 
 /* 읽음 표시 */
 .read-receipt { font-size: 11px; color: var(--muted); margin: 3px 4px 0; }
