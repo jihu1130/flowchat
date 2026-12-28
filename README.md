@@ -139,20 +139,25 @@ REST / WebSocket 명세는 [API.md](API.md)를 참고하세요.
 | GET | `/api/me` | 로그인 사용자 정보 (프로필 포함) |
 | PATCH | `/api/me/profile` | 닉네임 / 상태 메시지 변경 |
 | PUT | `/api/me/password` | 비밀번호 변경 |
+| POST | `/api/me/withdraw` | 회원 탈퇴 |
 | POST / DELETE | `/api/me/profile-image` | 프로필 사진 올리기 / 삭제 |
 | GET | `/api/members/search?query=` | 비슷한 아이디 순으로 회원 찾기 (최대 20명) |
 | GET | `/api/friends`, `/api/friends/requests` | 친구 목록, 받은/보낸 요청 |
 | POST | `/api/friends/requests` | 친구 요청 |
 | POST | `/api/friends/requests/{id}/accept` | 요청 수락 |
 | DELETE | `/api/friends/requests/{id}`, `/api/friends/{friendId}` | 요청 거절·취소, 친구 삭제 |
+| GET / POST | `/api/blocks` | 차단 목록 / 차단 |
+| DELETE | `/api/blocks/{memberId}` | 차단 해제 |
 | GET | `/api/admin/stats`, `/api/admin/members?query=&page=` | (관리자) 통계, 회원 목록 (10명씩) |
 | PATCH | `/api/admin/members/{id}/role`, `/api/admin/members/{id}/suspended` | (관리자) 권한 변경, 정지/해제 |
-| GET | `/api/rooms` | 내 채팅 목록 (참여한 단체방 + 내 1:1 방, 안 읽은 수 포함) |
+| GET | `/api/rooms` | 내 채팅 목록 (참여한 단체방 + 내 1:1 방, 최근 대화 순, 안 읽은 수·마지막 메시지 포함) |
 | GET | `/api/rooms/public?query=` | 공개 방 둘러보기 (참여 전) |
 | POST | `/api/rooms/{roomId}/join`, `/api/rooms/{roomId}/leave` | 공개 방 참여 / 방 나가기 |
 | GET / POST | `/api/rooms/{roomId}/members` | 참여자 목록 / 친구 초대 |
 | DELETE | `/api/rooms/{roomId}/members/{memberId}` | 내보내기 (방장) |
 | POST | `/api/rooms` | 단체방 만들기 (공개/비공개, 친구 초대 함께) |
+| PATCH | `/api/rooms/{roomId}` | 단체방 이름 바꾸기 (방장) |
+| PUT | `/api/rooms/{roomId}/owner` | 방장 넘기기 |
 | POST | `/api/rooms/direct` | 친구와 1:1 방 열기 |
 | POST | `/api/rooms/{roomId}/hide` | 목록에서 숨기기 (X, 1:1·단체방 모두, 나에게만) |
 | DELETE | `/api/rooms/{roomId}` | 단체방 삭제 (방장) |

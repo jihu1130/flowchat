@@ -1,5 +1,8 @@
 package io.github.jihu1130.flowchat.global.config;
 
+import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
+import io.github.jihu1130.flowchat.global.security.LoginAttemptFilter;
+import io.github.jihu1130.flowchat.global.security.PasswordAttemptLimiter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -15,6 +18,7 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.ExceptionMappingAuthenticationFailureHandler;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 
 import java.util.Map;
@@ -27,7 +31,7 @@ import java.util.Map;
  * - 그 외 모든 요청(채팅 화면 /chat.html, /api/**, /ws 등)은 로그인 필요. 로그인하면 /chat.html 로
  * - 관리자 페이지(/admin)와 /api/admin/** 는 관리자만 (세션이 아닌 DB의 현재 권한으로 판단: AdminAuthorizationManager)
  * - 로그인 세션을 SessionRegistry에 기록 → 관리자가 회원을 정지하면 그 회원의 세션을 바로 끊을 수 있음
- * - 로그인은 Spring Security 기본 로그인 폼(/login) 사용
+ * - 로그인은 Spring Security 기본 로그인 폼(/login) 사용. 연속 5번 틀리면 5분 막힘 (LoginAttemptFilter)
  *
  * 사용자 계정은 UserDetailsService 빈을 직접 구현하면 그걸 사용합니다.
  * 구현 전에는 Spring Boot가 만든 기본 계정(user / 실행 로그에 찍히는 비밀번호)으로 로그인할 수 있습니다.
@@ -57,8 +61,10 @@ public class SecurityConfig {
 
     @Bean
     @ConditionalOnBooleanProperty(name = "app.security.skip-login", havingValue = false, matchIfMissing = true)
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, AdminAuthorizationManager adminAuthorization) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AdminAuthorizationManager adminAuthorization,
+                                                   PasswordAttemptLimiter attemptLimiter, MemberRepository memberRepository) throws Exception {
         http
+            .addFilterBefore(new LoginAttemptFilter(attemptLimiter, memberRepository), UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/css/**", "/js/**", "/images/**", "/favicon.ico").permitAll()
                 .requestMatchers("/login", "/signup", "/error").permitAll()

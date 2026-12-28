@@ -6,6 +6,7 @@ import io.github.jihu1130.flowchat.domain.member.dto.PasswordChangeRequest;
 import io.github.jihu1130.flowchat.domain.member.dto.ProfileUpdateRequest;
 import io.github.jihu1130.flowchat.domain.member.service.MemberService;
 import io.github.jihu1130.flowchat.domain.member.service.ProfileService;
+import io.github.jihu1130.flowchat.global.security.PasswordAttemptLimiter;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ public class MemberApiController {
     private final MemberService memberService;
     private final ProfileService profileService;
     private final SessionKicker sessionKicker;
+    private final PasswordAttemptLimiter attemptLimiter;
 
     /** 현재 로그인한 사용자 정보. 로그인 안 했으면(skip-login 모드 등) 204 No Content */
     @GetMapping
@@ -49,7 +51,10 @@ public class MemberApiController {
     public void changePassword(@Valid @RequestBody PasswordChangeRequest request,
                                @AuthenticationPrincipal UserDetails user, HttpSession session) {
         String username = requireLogin(user);
+        String key = PasswordAttemptLimiter.confirmKey(username);
+        attemptLimiter.requireAttempt(key);
         profileService.changePassword(username, request);
+        attemptLimiter.succeeded(key);
         sessionKicker.kickExcept(username, session.getId(), "비밀번호가 변경되었습니다. 다시 로그인해 주세요");
     }
 

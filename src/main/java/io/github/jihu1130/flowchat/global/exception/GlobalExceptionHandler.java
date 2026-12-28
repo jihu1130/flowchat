@@ -1,5 +1,6 @@
 package io.github.jihu1130.flowchat.global.exception;
 
+import io.github.jihu1130.flowchat.global.security.TooManyAttemptsException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -41,6 +42,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<Map<String, String>> handleNotFound(NoSuchElementException e) {
         return error(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    /** 비밀번호를 여러 번 틀림 → 429 */
+    @ExceptionHandler(TooManyAttemptsException.class)
+    public ResponseEntity<Map<String, String>> handleTooMany(TooManyAttemptsException e) {
+        return error(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
     }
 
     private ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {

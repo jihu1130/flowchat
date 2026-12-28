@@ -7,6 +7,7 @@ package io.github.jihu1130.flowchat.domain.room.dto;
  * - ROOM_REMOVED:    내가 방에서 나갔거나 내보내짐 → 내 목록에서 빼고, 보고 있었다면 닫기
  * - MEMBERS_CHANGED: 참여자가 바뀜  memberCount, ownerId = 바뀐 값
  * - ROOM_RENAMED:    방장이 방 이름을 바꿈  name = 새 이름
+ * - PARTNER_WITHDRAWN: 1:1 방 상대가 탈퇴함  room = 바뀐 방 정보 (partner, sendDisabled만 가져다 쓰면 됨)
  * actorId: 이 일을 한 회원 (내가 한 일이면 프론트가 "초대됐어요" 같은 안내를 띄우지 않음)
  */
 public record RoomEvent(String type, Long roomId, RoomResponse room, Long memberCount, Long ownerId, Long actorId,
@@ -26,6 +27,10 @@ public record RoomEvent(String type, Long roomId, RoomResponse room, Long member
 
     public static RoomEvent membersChanged(Long roomId, long memberCount, Long ownerId) {
         return new RoomEvent("MEMBERS_CHANGED", roomId, null, memberCount, ownerId, null, null);
+    }
+
+    public static RoomEvent partnerWithdrawn(RoomResponse room) {
+        return new RoomEvent("PARTNER_WITHDRAWN", room.id(), room, null, null, null, null);
     }
 
     public static RoomEvent renamed(Long roomId, String name, Long actorId) {

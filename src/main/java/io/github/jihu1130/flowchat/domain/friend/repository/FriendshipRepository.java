@@ -26,6 +26,14 @@ public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
             """)
     List<Friendship> findAccepted(@Param("memberId") Long memberId);
 
+    /** 이 회원이 들어간 관계 전체 (친구 + 대기 중 요청, 탈퇴용) */
+    @Query("""
+            select f from Friendship f
+            join fetch f.requester join fetch f.addressee
+            where f.requester.id = :memberId or f.addressee.id = :memberId
+            """)
+    List<Friendship> findAllInvolving(@Param("memberId") Long memberId);
+
     /** 내가 받은 대기 중 요청 (최신순) */
     @Query("""
             select f from Friendship f join fetch f.requester

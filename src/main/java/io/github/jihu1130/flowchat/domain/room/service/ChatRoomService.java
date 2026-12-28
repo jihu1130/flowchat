@@ -1,11 +1,14 @@
 package io.github.jihu1130.flowchat.domain.room.service;
 
+import io.github.jihu1130.flowchat.domain.block.repository.MemberBlockRepository;
 import io.github.jihu1130.flowchat.domain.friend.service.FriendService;
 import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.message.repository.ChatMessageRepository;
 import io.github.jihu1130.flowchat.domain.message.repository.HiddenMessageRepository;
 import io.github.jihu1130.flowchat.domain.message.service.AttachmentStorage;
+import io.github.jihu1130.flowchat.domain.message.dto.LastMessage;
+import io.github.jihu1130.flowchat.domain.message.service.LastMessageService;
 import io.github.jihu1130.flowchat.domain.read.repository.RoomReadStatusRepository;
 import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
 import io.github.jihu1130.flowchat.domain.room.dto.PublicRoomResponse;
@@ -71,6 +74,8 @@ public class ChatRoomService {
     private final RoomReadStatusRepository readStatusRepository;
     private final ReadStatusService readStatusService;
     private final FriendService friendService;
+    private final LastMessageService lastMessageService;
+    private final MemberBlockRepository blockRepository;
 
     // ---------- 목록 ----------
 
@@ -82,16 +87,28 @@ public class ChatRoomService {
         return rooms.stream().map(r -> RoomResponse.from(r, counts.getOrDefault(r.getId(), 0L))).toList();
     }
 
-    /** 내 채팅 목록: 참여한 단체방 + 내 1:1 방 + 방별 안 읽은 메시지 수·나를 멘션한 안 읽은 메시지 수 */
+    /** 최근에 대화한 방 먼저 (같은 시각이면 나중 메시지, 나중에 만든 방 순) */
+    private static final Comparator<RoomResponse> RECENT_FIRST = Comparator
+            .comparing(RoomResponse::lastActivityAt)
+            .thenComparing(r -> r.lastMessage() == null ? 0L : r.lastMessage().id())
+            .thenComparing(RoomResponse::id)
+            .reversed();
+
+    /** 내 채팅 목록 (최근 대화 순): 참여한 단체방 + 내 1:1 방 + 방별 안 읽은 수·멘션 수·마지막 메시지 */
     public List<RoomResponse> findAll(String username) {
         Member me = findMember(username);
         List<ChatRoom> rooms = chatRoomRepository.findMine(me.getId());
         Map<Long, Long> unread = readStatusService.unreadCounts(username);
         Map<Long, Long> mentions = readStatusService.unreadMentionCounts(username);
         Map<Long, Long> counts = memberCounts(rooms);
+        Set<Long> blocked = blockRepository.findBlockedIds(me.getId());
+        Map<Long, LastMessage> last = lastMessageService.lastMessages(me.getId(), rooms.stream().map(ChatRoom::getId).toList());
         return rooms.stream()
                 .map(r -> RoomResponse.from(r, me.getId(), counts.getOrDefault(r.getId(), 0L),
-                        unread.getOrDefault(r.getId(), 0L), mentions.getOrDefault(r.getId(), 0L)))
+                                unread.getOrDefault(r.getId(), 0L), mentions.getOrDefault(r.getId(), 0L))
+                        .withLastMessage(last.get(r.getId()))
+                        .withBlocked(blocked))
+                .sorted(RECENT_FIRST)
                 .toList();
     }
 
@@ -188,6 +205,30 @@ public class ChatRoomService {
                 changed ? roomMemberRepository.findUsernamesByRoomId(roomId) : List.of(), me.getId());
     }
 
+    // ---------- 방장 넘기기 ----------
+
+    /**
+     * 방장을 다른 참여자에게 넘김. 넘긴 사람은 일반 참여자로 남음.
+     * @throws AccessDeniedException    방장이 아님 (403)
+     * @throws IllegalArgumentException 이미 방장인 나 자신 (400)
+     * @throws NoSuchElementException   이 방의 참여자가 아님 (404)
+     */
+    @Transactional
+    public MembershipChange changeOwner(Long roomId, String username, Long newOwnerId) {
+        Member me = findMember(username);
+        ChatRoom room = requireGroupMember(roomId, me);
+        if (!room.isOwnedBy(me)) {
+            throw new AccessDeniedException("방장만 방장을 넘길 수 있습니다");
+        }
+        if (me.getId().equals(newOwnerId)) {
+            throw new IllegalArgumentException("이미 방장입니다");
+        }
+        RoomMember target = roomMemberRepository.findByRoomIdAndMemberId(roomId, newOwnerId)
+                .orElseThrow(() -> new NoSuchElementException("이 방의 참여자가 아닙니다: " + newOwnerId));
+        room.changeOwner(target.getMember());
+        return changed(room, me.getId(), List.of(), null, me.getId());
+    }
+
     // ---------- 나가기 / 내보내기 ----------
 
     /** 방 나가기. 방장이 나가면 가장 먼저 들어온 참여자가 방장, 마지막 사람이 나가면 방 삭제 */
@@ -280,7 +321,9 @@ public class ChatRoomService {
         if (existing.isPresent()) {
             ChatRoom room = existing.get();
             room.unhideFor(me.getId()); // 내가 숨겼던 방이면 다시 내 목록에
-            return new DirectRoomResult(RoomResponse.from(room, me.getId(), 2, 0),
+            LastMessage last = lastMessageService.lastMessages(me.getId(), List.of(room.getId())).get(room.getId());
+            return new DirectRoomResult(RoomResponse.from(room, me.getId(), 2, 0).withLastMessage(last)
+                    .withBlocked(blockRepository.findBlockedIds(me.getId())),
                     RoomResponse.from(room, friend.getId(), 2, 0), friend.getUsername(), false, me.getId());
         }
 
@@ -331,6 +374,45 @@ public class ChatRoomService {
 
         deleteRoomData(roomId);
         return new DeletedRoom(roomId, false, participants, false, member.getId());
+    }
+
+    // ---------- 회원 탈퇴 ----------
+
+    /**
+     * 탈퇴할 회원을 참여한 단체방에서 모두 내보냄 (나가기와 같은 규칙: 방장 넘어감, 마지막이면 방 삭제).
+     * 상대도 이미 탈퇴한 1:1 방은 볼 사람이 없으므로 삭제.
+     */
+    @Transactional
+    public List<MembershipChange> leaveAll(String username) {
+        Long myId = findMember(username).getId();
+        List<Long> groups = new ArrayList<>();
+        List<Long> abandoned = new ArrayList<>();
+        for (ChatRoom room : chatRoomRepository.findAllParticipating(myId)) {
+            if (!room.isDirect()) {
+                groups.add(room.getId());
+            } else if (room.partnerOf(myId).isWithdrawn()) {
+                abandoned.add(room.getId());
+            }
+        }
+        List<MembershipChange> changes = new ArrayList<>();
+        for (Long roomId : groups) {
+            changes.add(leave(roomId, username));
+            chatRoomRepository.flush(); // 다음 방 삭제가 영속성 컨텍스트를 비워도 바뀐 방장이 사라지지 않게 먼저 저장
+        }
+        abandoned.forEach(this::deleteRoomData);
+        return changes;
+    }
+
+    /** 1:1 방 상대에게 보낼 바뀐 방 정보: 상대 아이디 → 방 */
+    public Map<String, RoomResponse> directRoomsOf(Member member) {
+        Map<String, RoomResponse> result = new LinkedHashMap<>();
+        for (ChatRoom room : chatRoomRepository.findAllParticipating(member.getId())) {
+            if (room.isDirect()) {
+                Member partner = room.partnerOf(member.getId());
+                result.put(partner.getUsername(), RoomResponse.from(room, partner.getId(), 2, 0));
+            }
+        }
+        return result;
     }
 
     // ---------- 내부 ----------

@@ -134,6 +134,7 @@ public class ChatMessageApiController {
                                 @AuthenticationPrincipal UserDetails user) {
         String username = requireLogin(user);
         var room = roomAccessService.requireAccess(roomId, username);
+        roomAccessService.requireNotBlocked(roomId, username);
         MessageResponse updated = chatMessageService.edit(username, roomId, messageId, request.content());
         messageBroadcaster.changed(room, MessageChangedEvent.updated(updated));
         return updated;
@@ -161,6 +162,7 @@ public class ChatMessageApiController {
         String username = requireLogin(user);
         roomAccessService.requireAccess(roomId, username);
         chatMessageService.hideForMe(username, roomId, messageId);
+        messageBroadcaster.hiddenForMe(roomId, messageId, username);
     }
 
     private String requireLogin(UserDetails user) {

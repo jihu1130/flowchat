@@ -10,6 +10,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
+import java.util.List;
+
 /**
  * 메시지 알림 보내기.
  * 새 메시지 (글 메시지: STOMP, 파일 메시지: REST 업로드 — 둘 다 같은 방식).
@@ -23,6 +26,7 @@ public class MessageBroadcaster {
 
     private final SimpMessagingTemplate messagingTemplate;
     private final ReadStatusService readStatusService;
+    private final LastMessageService lastMessageService;
 
     public void created(RoomInfo room, MessageResponse saved) {
         messagingTemplate.convertAndSend("/topic/rooms/" + saved.roomId(), saved);
@@ -34,6 +38,7 @@ public class MessageBroadcaster {
     /**
      * 수정·삭제 알림. 1) 그 방을 보고 있는 사람들에게 바뀐 메시지
      * 2) 아직 안 읽은 참여자 각자에게 새 안 읽은 수·멘션 수 (다른 방을 보고 있어도 목록 배지가 맞게)
+     * 3) 마지막 메시지가 바뀐 참여자 각자에게 새 마지막 메시지
      */
     public void changed(RoomInfo room, MessageChangedEvent event) {
         MessageResponse message = event.message();
@@ -41,5 +46,16 @@ public class MessageBroadcaster {
         readStatusService.unreadAfterChange(message.roomId(), message.id(), message.senderId(), room.participantUsernames())
                 .forEach((username, unread) ->
                         messagingTemplate.convertAndSendToUser(username, ChatRoomApiController.USER_ROOM_QUEUE, unread));
+        lastMessageChanged(message.roomId(), message.id(), room.participantUsernames());
+    }
+
+    /** "나에게서 삭제": 나에게만 새 마지막 메시지 (내 다른 탭도 맞게) */
+    public void hiddenForMe(Long roomId, Long messageId, String username) {
+        lastMessageChanged(roomId, messageId, List.of(username));
+    }
+
+    private void lastMessageChanged(Long roomId, Long messageId, Collection<String> usernames) {
+        lastMessageService.afterChange(roomId, messageId, usernames).forEach((username, event) ->
+                messagingTemplate.convertAndSendToUser(username, ChatRoomApiController.USER_ROOM_QUEUE, event));
     }
 }

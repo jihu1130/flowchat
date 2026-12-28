@@ -2,6 +2,8 @@ package io.github.jihu1130.flowchat.domain.message.controller;
 
 import io.github.jihu1130.flowchat.domain.message.dto.ChatSendRequest;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageResponse;
+import io.github.jihu1130.flowchat.domain.message.dto.SendFailedEvent;
+import io.github.jihu1130.flowchat.domain.room.service.SendBlockedException;
 import io.github.jihu1130.flowchat.domain.message.service.ChatMessageService;
 import io.github.jihu1130.flowchat.domain.message.service.MessageBroadcaster;
 import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
@@ -9,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
+import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.stereotype.Controller;
 
 import java.security.Principal;
@@ -37,6 +40,13 @@ public class ChatStompController {
 
         MessageResponse saved = chatMessageService.send(principal.getName(), request);
         messageBroadcaster.created(room, saved);
+    }
+
+    /** 1:1 방에서 차단·탈퇴로 보낼 수 없음 → 보낸 화면에 알려 줌 (조용히 사라지지 않게) */
+    @MessageExceptionHandler
+    @SendToUser(destinations = "/queue/errors", broadcast = false)
+    public SendFailedEvent handleBlocked(SendBlockedException e) {
+        return SendFailedEvent.of(e.getRoomId(), e.getMessage());
     }
 
     /** 전송 중 오류(빈 메시지, 없는 방 등)는 로그만 남기고 연결은 유지 */

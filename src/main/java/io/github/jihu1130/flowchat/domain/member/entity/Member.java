@@ -60,6 +60,12 @@ public class Member {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    /**
+     * 탈퇴한 시각 (탈퇴하지 않았으면 null).
+     * 남은 사람들의 대화가 깨지지 않도록 행은 남기고 개인 정보만 지움
+     */
+    private LocalDateTime withdrawnAt;
+
     private Member(String username, String encodedPassword, String nickname) {
         this.username = username;
         this.password = encodedPassword;
@@ -91,6 +97,23 @@ public class Member {
 
     public void changeSuspended(boolean suspended) {
         this.suspended = suspended;
+    }
+
+    public boolean isWithdrawn() {
+        return withdrawnAt != null;
+    }
+
+    /**
+     * 탈퇴: 아이디·닉네임·소개·사진을 지움. unusablePassword는 아무도 모르는 값을 암호화한 것.
+     * 아이디는 "~회원번호"로 바꿈 → ~는 가입할 때 쓸 수 없는 글자라 겹치지 않고, 원래 아이디는 다시 가입할 수 있음
+     */
+    public void withdraw(String unusablePassword) {
+        this.username = "~" + id;
+        this.password = unusablePassword;
+        this.nickname = "탈퇴한 회원";
+        this.statusMessage = null;
+        this.profileImage = null;
+        this.withdrawnAt = LocalDateTime.now();
     }
 
     public void changeProfileImage(String fileName) {

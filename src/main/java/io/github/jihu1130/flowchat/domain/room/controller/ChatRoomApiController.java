@@ -34,7 +34,7 @@ public class ChatRoomApiController {
     private final SimpMessagingTemplate messagingTemplate;
     private final RoomSubscriptionGuard subscriptionGuard;
 
-    /** 내 채팅 목록 (최신순): 참여한 단체방 + 내 1:1 방, 방마다 내 안 읽은 메시지 수 */
+    /** 내 채팅 목록 (최근 대화 순): 참여한 단체방 + 내 1:1 방, 방마다 내 안 읽은 메시지 수와 마지막 메시지 */
     @GetMapping
     public List<RoomResponse> list(@AuthenticationPrincipal UserDetails user) {
         return user == null ? chatRoomService.findAll() : chatRoomService.findAll(user.getUsername());
@@ -106,6 +106,15 @@ public class ChatRoomApiController {
     public void kick(@PathVariable("roomId") Long roomId, @PathVariable("memberId") Long memberId,
                      @AuthenticationPrincipal UserDetails user) {
         removed(chatRoomService.kick(roomId, requireLogin(user), memberId));
+    }
+
+    /** 방장 넘기기 (방장만, 참여자에게만) → 참여자 모두에게 MEMBERS_CHANGED (ownerId = 새 방장) */
+    @PutMapping("/{roomId}/owner")
+    public RoomResponse changeOwner(@PathVariable("roomId") Long roomId, @Valid @RequestBody OwnerChangeRequest request,
+                                    @AuthenticationPrincipal UserDetails user) {
+        MembershipChange change = chatRoomService.changeOwner(roomId, requireLogin(user), request.memberId());
+        notifyMembersChanged(change);
+        return change.room();
     }
 
     /** 방 나가기 (마지막 사람이 나가면 방 삭제, 방장이 나가면 다음 사람이 방장) */

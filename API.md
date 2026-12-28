@@ -12,6 +12,10 @@
 | `/chat`, `/chat.html` | 로그인 | 채팅 화면 (로그인 안 했으면 `/login`으로) |
 | `/admin` | 관리자 | 관리자 페이지 |
 
+### 비밀번호 시도 횟수 제한
+- 로그인: 같은 아이디·같은 접속 주소에서 연속 5번 틀리면 5분 동안 막힘 → `/login?error&locked` (비밀번호가 맞아도, 없는 아이디여도 같음). 로그인에 성공하면 0으로
+- 비밀번호 변경·회원 탈퇴의 비밀번호 확인: 둘을 합쳐 5번 틀리면 5분 동안 `429` + `{ "message" }`
+
 ## 내 정보 / 프로필
 
 ### 로그인 사용자
@@ -30,6 +34,13 @@
 `PUT /api/me/password` 요청: `{ "currentPassword": "...", "newPassword": "..." }` → `204`
 - 현재 비밀번호가 틀리면 400, 새 비밀번호는 8자 이상이고 현재와 달라야 함
 - 바꾸면 **지금 로그인만 남고** 다른 기기·브라우저의 로그인은 모두 끊김: 그쪽 화면에는 `/user/queue/account` 로 `SIGNED_OUT`, 약 1초 뒤 서버가 WebSocket도 닫음
+
+### 회원 탈퇴
+`POST /api/me/withdraw` 요청: `{ "password": "..." }` → `204` (**되돌릴 수 없음**)
+- 비밀번호가 틀리거나 관리자 계정이면 400
+- 지움: 아이디·닉네임·소개·사진, 친구·친구 요청·차단. 원래 아이디로 다시 가입할 수 있지만 새 계정임
+- 단체방에서는 모두 나감 (방장 넘어감, 혼자면 방 삭제). 1:1 방과 보낸 메시지는 상대에게 남고 이름이 "탈퇴한 회원"으로 보임
+- 모든 로그인이 끊김 (`SIGNED_OUT`, 지금 화면 포함). 1:1 상대에게는 `PARTNER_WITHDRAWN`
 
 ### 프로필 사진
 - `POST /api/me/profile-image` (multipart, 필드명 `file`) → 바뀐 내 정보
@@ -53,14 +64,22 @@
 | DELETE | `/api/friends/requests/{requestId}` | 받은 요청 거절 / 보낸 요청 취소 (요청 당사자만) |
 | DELETE | `/api/friends/{friendId}` | 친구 삭제 |
 
-검색 응답: `[{ "member": {...}, "relation": "NONE|FRIEND|SENT|RECEIVED|ME", "requestId": 12 }, ...]`
+검색 응답: `[{ "member": {...}, "relation": "NONE|FRIEND|SENT|RECEIVED|ME|BLOCKED", "requestId": 12 }, ...]`
 
 검색 순서 (친구 검색, 관리자 회원 검색 공통, 대소문자 무시): 같음 → 앞부분 → 포함 → 오타 허용 순 (예: `abcd`는 `abc`로도, `abd`로도 찾음 — 더 비슷한 아이디가 먼저).
 오타 허용은 검색어 길이에 비례 (1~2자 없음, 3~4자 1글자, 5~7자 2글자, 8자 이상 3글자). 같은 단계 안에서는 아이디 전체가 덜 다른 쪽이 먼저
 요청 오류: 자기 자신 / 이미 친구 / 이미 보낸 요청 → 400, 없는 아이디 → 404
 
-## 채팅방
+### 차단
+- `GET /api/blocks` → 내가 차단한 회원 목록 (최근 순, 친구 목록과 같은 모양)
+- `POST /api/blocks` 요청: `{ "memberId": 5 }` → `204` (이미 차단했어도 204). 나 자신은 400, 없는 회원은 404
+- `DELETE /api/blocks/{memberId}` → `204`. 친구 관계는 돌아오지 않음
+- 차단하면: 친구·친구 요청이 없어지고 서로 다시 요청할 수 없음. 1:1 방에서 **둘 다** 메시지 보내기·수정·파일 불가 (403). 지난 대화는 그대로 보임
+- 단체방은 그대로 (서로의 메시지가 보임). 온라인·읽음 표시도 그대로
+- 검색: 내가 차단한 사람은 `relation: "BLOCKED"`, 나를 차단한 사람은 나오지 않음
+- 상대에게 차단됐다고 알리지 않음 (친구였으면 `FRIEND_REMOVED`만 감). 나에게는 `/user/queue/friends` 로 `BLOCKED` / `UNBLOCKED` (`member` = 상대, 다른 탭용)
 
+## 채팅방
 방 종류 `type`
 - `GROUP`: 단체방. **참여자만** 메시지를 보고 쓸 수 있음. 공개 범위 `visibility`
   - `PRIVATE`(비공개, 기본값): 참여자가 초대한 사람만. 다른 사람에게는 목록·둘러보기·접근 모두 **404** (방이 있는지조차 알 수 없게)
@@ -69,19 +88,22 @@
 - `DIRECT`: 친구와의 1:1 방. **두 참여자에게만** 보이고 읽고 쓸 수 있음 (아니면 404). X(삭제)는 **내 목록에서만 숨김**
 
 ### 채팅방 목록
-`GET /api/rooms` — **내가 참여한** 단체방 + 내 1:1 방 (최신순)
+`GET /api/rooms` — **내가 참여한** 단체방 + 내 1:1 방 (**최근 대화 순**: 마지막 메시지 시각, 메시지가 없으면 만든 시각)
 ```json
 [
   { "id": 1, "name": "자유채팅", "type": "GROUP", "visibility": "PUBLIC", "ownerId": 3, "partner": null,
-    "memberCount": 12, "createdAt": "2026-12-21T19:00:00", "unreadCount": 2 },
+    "memberCount": 12, "createdAt": "2026-12-21T19:00:00", "unreadCount": 2, "mentionCount": 0, "sendDisabled": null,
+    "lastMessage": { "id": 42, "senderId": 5, "sender": "민수", "preview": "내일 봐요", "attachmentType": null, "sentAt": "..." } },
   { "id": 7, "name": "1:1", "type": "DIRECT", "visibility": "PRIVATE", "ownerId": 3,
     "partner": { "id": 5, "username": "minsu", "nickname": "민수", "statusMessage": null, "profileImageUrl": null },
-    "memberCount": 2, "createdAt": "...", "unreadCount": 0 }
+    "memberCount": 2, "createdAt": "...", "unreadCount": 0, "mentionCount": 0, "sendDisabled": "BLOCKED_BY_ME", "lastMessage": null }
 ]
 ```
 - `partner`: 1:1 방에서 **보는 사람 기준** 상대 회원 → 프론트는 이 닉네임을 방 이름으로 표시
 - `ownerId`: 방장 (방장이 나가면 가장 먼저 들어온 참여자에게 넘어감)
 - `unreadCount`: 요청한 회원 기준 안 읽은 메시지 수 (남이 보낸 것만, 내가 읽은 위치 이후). 알림에 담긴 방은 0
+- `lastMessage`: 나에게 보이는 마지막 메시지 (삭제됨·나에게서 삭제 제외, 없으면 null). `preview`는 줄바꿈 없이 최대 100자이고, 설명 없는 파일이면 빈 문자열 → `attachmentType`(`IMAGE`/`FILE`)으로 "사진"/"파일" 표시. 알림에 담긴 방은 null
+- `sendDisabled`: 1:1 방에서 보낼 수 없는 이유. `BLOCKED_BY_ME` / `WITHDRAWN`(탈퇴한 상대) / null. 상대가 나를 차단한 경우는 null이고, 보내면 `SEND_FAILED`가 옴
 
 ### 단체방 만들기
 `POST /api/rooms` 요청: `{ "name": "스터디", "visibility": "PRIVATE", "inviteIds": [5, 8] }` → `201` + 생성된 방
@@ -102,6 +124,7 @@
 - `GET /api/rooms/{roomId}/members` → `[{ "id", "username", "nickname", "profileImageUrl", "owner": true, "joinedAt" }]` (들어온 순)
 - `POST /api/rooms/{roomId}/members` 요청: `{ "friendIds": [5] }` → 참여자 누구나 **자기 친구**를 초대 (친구가 아니면 403, 이미 참여한 사람은 건너뜀)
 - `DELETE /api/rooms/{roomId}/members/{memberId}` → `204` 방장만 (아니면 403, 나 자신은 400)
+- `PUT /api/rooms/{roomId}/owner` 요청: `{ "memberId": 5 }` → `200` + 방 정보. 방장 넘기기: 방장만 (아니면 403), 참여자에게만 (아니면 404), 나 자신은 400. 모두에게 `MEMBERS_CHANGED`(`ownerId` = 새 방장)
 - `POST /api/rooms/{roomId}/leave` → `204`. 방장이 나가면 가장 먼저 들어온 참여자가 방장, **마지막 사람이 나가면 방 삭제**
 - 나가거나 내보내진 사람: 목록에서 방이 빠지고(`ROOM_REMOVED`), 열어 둔 화면에도 그 방 실시간 메시지가 더 가지 않음.
   남은 참여자에게는 `MEMBERS_CHANGED`
@@ -251,6 +274,7 @@
 | SUBSCRIBE | `/topic/rooms/{roomId}` | 그 방의 새 메시지 (REST 메시지와 같은 형태) + 수정/삭제 알림 — 1:1 방은 참여자만 구독 가능 |
 | SUBSCRIBE | `/topic/rooms/{roomId}/presence` | 이 방 참여자가 온라인/오프라인이 됨 `{ "type": "ONLINE", "roomId": 1, "memberId": 5 }` — 참여자만 |
 | SEND | `/app/chat.typing` | 입력 중 알림 `{"roomId":1,"typing":true}` — 입력하는 동안 3초마다, 멈추거나 전송하면 `typing:false` |
+| SUBSCRIBE | `/user/queue/errors` | 보낸 화면에만: 1:1 메시지가 저장되지 않음 (차단·탈퇴) `{ "type": "SEND_FAILED", "roomId": 7, "message": "이 상대에게는 메시지를 보낼 수 없습니다" }` |
 | SUBSCRIBE | `/user/queue/account` | 나에게만: 정지/권한 변경, 다른 곳에서 비밀번호 변경으로 로그아웃됨 `{ "type": "SIGNED_OUT", "reason" }` |
 | SUBSCRIBE | `/topic/rooms/{roomId}/reads` | 누가 어디까지 읽었는지 `{ "roomId", "memberId", "lastReadMessageId" }` — 참여자만 |
 | SUBSCRIBE | `/topic/rooms/{roomId}/typing` | `{"roomId":1,"memberId":7,"nickname":"민수","typing":true}` — 5초간 소식 없으면 멈춘 것으로 간주. 1:1 방은 참여자만 |
@@ -279,9 +303,11 @@
   { "type": "MEMBERS_CHANGED", "roomId": 5, "memberCount": 4, "ownerId": 3 }
   { "type": "ROOM_RENAMED", "roomId": 5, "name": "자바 스터디", "actorId": 3 }        ← 방장이 방 이름을 바꿈
   { "type": "UNREAD_CHANGED", "roomId": 5, "unreadCount": 2, "mentionCount": 0 }   ← 안 읽은 메시지가 수정·삭제됨
-  { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3, "mentionedIds": [7] }
+  { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3, "mentionedIds": [7], "lastMessage": { ...목록과 같은 모양... } }
+  { "type": "LAST_MESSAGE_CHANGED", "roomId": 5, "lastMessage": { ... } 또는 null }   ← 수정·삭제·나에게서 삭제로 마지막 메시지가 바뀜
+  { "type": "PARTNER_WITHDRAWN", "roomId": 7, "room": { ... } }            ← 1:1 상대가 탈퇴함 (room의 partner, sendDisabled만 사용)
   ```
-  `MESSAGE_CREATED`는 내용 없이 "어느 방에 누가 보냈는지"만 알려 줌 → 보고 있지 않은 방의 안 읽은 수를 1 올리는 데 사용
+  `MESSAGE_CREATED`는 보고 있지 않은 방의 안 읽은 수를 1 올리고, 목록의 마지막 메시지와 순서를 바꾸는 데 사용 (보낸 사람에게도 감)
   `UNREAD_CHANGED`는 메시지가 수정·삭제됐을 때 그 메시지를 **아직 안 읽은 참여자에게만** 옴. 더하고 빼는 값이 아니라 지금 값이므로 그 방의 `unreadCount`·`mentionCount`를 그대로 바꿔 넣으면 됨. 지금 보고 있는 방이거나 목록에 없는(숨긴) 방이면 무시
 - 친구 알림 (`/user/queue/friends`): `{ "type": "...", "member": { ...상대 MemberSummary... } }`
   - `REQUEST_RECEIVED` 요청을 받음 / `REQUEST_ACCEPTED` 내 요청이 수락됨(또는 서로 요청)

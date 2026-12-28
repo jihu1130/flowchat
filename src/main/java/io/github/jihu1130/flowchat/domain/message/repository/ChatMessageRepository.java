@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
@@ -37,6 +38,19 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
             order by m.id desc
             """)
     List<ChatMessage> findLatest(@Param("roomId") Long roomId, @Param("viewerId") Long viewerId, Pageable pageable);
+
+    /** 방마다 viewer에게 보이는 마지막 메시지 id (메시지가 없는 방은 빠짐) */
+    @Query("""
+            select max(m.id) from ChatMessage m
+            where m.room.id in :roomIds
+              and m.deleted = false
+              and not exists (select 1 from HiddenMessage h where h.message = m and h.member.id = :viewerId)
+            group by m.room.id
+            """)
+    List<Long> findLastVisibleIds(@Param("roomIds") Collection<Long> roomIds, @Param("viewerId") Long viewerId);
+
+    @Query("select m from ChatMessage m join fetch m.sender where m.id in :ids")
+    List<ChatMessage> findAllByIdWithSender(@Param("ids") Collection<Long> ids);
 
     /** beforeId보다 오래된 메시지 N개 (최신순) — 위로 스크롤할 때 이전 메시지 불러오기 (보일 메시지만) */
     @Query("""

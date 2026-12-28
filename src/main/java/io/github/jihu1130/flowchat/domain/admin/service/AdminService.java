@@ -38,7 +38,7 @@ public class AdminService {
     public AdminStatsResponse stats(String adminUsername) {
         requireAdmin(adminUsername);
         return new AdminStatsResponse(
-                memberRepository.count(),
+                memberRepository.countByWithdrawnAtIsNull(),
                 memberRepository.countByRole(Role.ADMIN),
                 memberRepository.countBySuspendedTrue(),
                 chatRoomRepository.countByTypeAndVisibility(ChatRoom.Type.GROUP, ChatRoom.Visibility.PUBLIC),
@@ -57,11 +57,11 @@ public class AdminService {
         requireAdmin(adminUsername);
         String q = query == null ? "" : query.trim();
         if (q.isEmpty()) {
-            Page<Member> result = memberRepository.findAll(PageRequest.of(Math.max(page, 0), PAGE_SIZE, Sort.by("id")));
+            Page<Member> result = memberRepository.findByWithdrawnAtIsNull(PageRequest.of(Math.max(page, 0), PAGE_SIZE, Sort.by("id")));
             return new AdminMemberPage(result.getContent().stream().map(AdminMemberResponse::from).toList(),
                     result.getNumber(), PAGE_SIZE, result.getTotalElements(), Math.max(1, result.getTotalPages()));
         }
-        List<AdminMemberResponse> ranked = MemberRanker.rank(memberRepository.findAll(), q, true).stream()
+        List<AdminMemberResponse> ranked = MemberRanker.rank(memberRepository.findByWithdrawnAtIsNull(), q, true).stream()
                 .map(AdminMemberResponse::from).toList();
         return AdminMemberPage.of(ranked, page, PAGE_SIZE);
     }
@@ -94,6 +94,7 @@ public class AdminService {
 
     private Member findTarget(Member admin, Long memberId, String what) {
         Member target = memberRepository.findById(memberId)
+                .filter(m -> !m.isWithdrawn())
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + memberId));
         if (target.getId().equals(admin.getId())) {
             throw new IllegalArgumentException("내 " + what + "는 바꿀 수 없습니다");

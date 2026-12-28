@@ -1,5 +1,6 @@
 package io.github.jihu1130.flowchat.domain.friend.service;
 
+import io.github.jihu1130.flowchat.domain.block.repository.MemberBlockRepository;
 import io.github.jihu1130.flowchat.domain.friend.dto.FriendDtos.*;
 import io.github.jihu1130.flowchat.domain.friend.entity.Friendship;
 import io.github.jihu1130.flowchat.domain.friend.repository.FriendshipRepository;
@@ -16,6 +17,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 친구 요청 → 수락 방식.
@@ -32,6 +34,7 @@ public class FriendService {
 
     private final FriendshipRepository friendshipRepository;
     private final MemberRepository memberRepository;
+    private final MemberBlockRepository blockRepository;
 
     /** 친구 검색 결과 최대 개수 */
     public static final int SEARCH_LIMIT = 20;
@@ -39,14 +42,20 @@ public class FriendService {
     /**
      * 아이디로 회원 찾기: 아이디가 비슷한 순 (MemberRanker, 최대 20명).
      * abcd 는 abc(앞부분)로도, abd(한 글자 빠짐)로도 찾을 수 있음 — 더 비슷한 아이디가 먼저.
-     * 정지된 회원은 나오지 않음.
+     * 정지됐거나 탈퇴한 회원, 나를 차단한 회원은 나오지 않음. 내가 차단한 회원은 BLOCKED로 나옴 (해제할 수 있게).
      */
     public List<MemberSearchResponse> search(String myUsername, String query) {
         Member me = find(myUsername);
-        List<Member> active = memberRepository.findAll().stream().filter(m -> !m.isSuspended()).toList();
+        Set<Long> blockedMe = blockRepository.findBlockerIds(me.getId());
+        Set<Long> blockedByMe = blockRepository.findBlockedIds(me.getId());
+        List<Member> active = memberRepository.findAll().stream()
+                .filter(m -> !m.isSuspended() && !m.isWithdrawn() && !blockedMe.contains(m.getId()))
+                .toList();
         return MemberRanker.rank(active, query, false).stream()
                 .limit(SEARCH_LIMIT)
-                .map(target -> toSearchResponse(me, target))
+                .map(target -> blockedByMe.contains(target.getId())
+                        ? new MemberSearchResponse(MemberSummary.from(target), Relation.BLOCKED, null)
+                        : toSearchResponse(me, target))
                 .toList();
     }
 
@@ -98,6 +107,12 @@ public class FriendService {
                 .orElseThrow(() -> new NoSuchElementException("해당 아이디의 회원이 없습니다"));
         if (target.getId().equals(me.getId())) {
             throw new IllegalArgumentException("자기 자신에게는 친구 요청을 보낼 수 없습니다");
+        }
+        if (blockRepository.existsByBlockerIdAndBlockedId(me.getId(), target.getId())) {
+            throw new IllegalArgumentException("차단한 회원입니다. 먼저 차단을 해제하세요");
+        }
+        if (blockRepository.existsByBlockerIdAndBlockedId(target.getId(), me.getId())) {
+            throw new NoSuchElementException("해당 아이디의 회원이 없습니다"); // 차단됐다는 사실을 알리지 않음 (검색에도 안 나옴)
         }
 
         Optional<Friendship> existing = friendshipRepository.findBetween(me.getId(), target.getId());

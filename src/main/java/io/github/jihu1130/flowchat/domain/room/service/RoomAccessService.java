@@ -1,5 +1,6 @@
 package io.github.jihu1130.flowchat.domain.room.service;
 
+import io.github.jihu1130.flowchat.domain.block.repository.MemberBlockRepository;
 import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
@@ -35,6 +36,7 @@ public class RoomAccessService {
     private final ChatRoomRepository chatRoomRepository;
     private final MemberRepository memberRepository;
     private final RoomMemberRepository roomMemberRepository;
+    private final MemberBlockRepository blockRepository;
 
     /** 접근 가능한 방이면 요약, 아니면 NoSuchElementException(404) 또는 AccessDeniedException(403, 참여 안 한 공개 방) */
     public RoomInfo requireAccess(Long roomId, String username) {
@@ -62,14 +64,38 @@ public class RoomAccessService {
     }
 
     /**
-     * 메시지 보내기·파일 올리기·입력 중 알림처럼 "참여해서 하는 일"용: 관리자 열람 권한으로는 안 되고 실제 참여자여야 함
+     * 메시지 보내기·파일 올리기·입력 중 알림처럼 "참여해서 하는 일"용: 관리자 열람 권한으로는 안 되고 실제 참여자여야 함.
+     * 1:1 방은 차단·탈퇴한 상대가 아니어야 함
      */
     public RoomInfo requireMember(Long roomId, String username) {
         RoomInfo info = requireAccess(roomId, username);
         if (!info.direct() && (username == null || !info.participantUsernames().contains(username))) {
             throw new AccessDeniedException("채팅방에 참여한 뒤 이용할 수 있습니다");
         }
+        requireNotBlocked(roomId, username);
         return info;
+    }
+
+    /**
+     * 1:1 방에서 새 내용을 보낼 수 있는지 (메시지 수정도 새 내용이므로 포함). 단체방은 항상 통과.
+     * @throws SendBlockedException 내가 차단한 상대, 나를 차단한 상대, 탈퇴한 상대 (403)
+     */
+    public void requireNotBlocked(Long roomId, String username) {
+        ChatRoom room = chatRoomRepository.findById(roomId).orElseThrow(() -> notFound(roomId));
+        if (!room.isDirect()) {
+            return;
+        }
+        Member me = memberRepository.findByUsername(username).orElseThrow(() -> notFound(roomId));
+        Member partner = room.partnerOf(me.getId());
+        if (partner.isWithdrawn()) {
+            throw new SendBlockedException(roomId, "탈퇴한 회원에게는 메시지를 보낼 수 없습니다");
+        }
+        if (blockRepository.existsByBlockerIdAndBlockedId(me.getId(), partner.getId())) {
+            throw new SendBlockedException(roomId, "차단한 상대입니다. 차단을 해제하면 보낼 수 있습니다");
+        }
+        if (blockRepository.existsByBlockerIdAndBlockedId(partner.getId(), me.getId())) {
+            throw new SendBlockedException(roomId, "이 상대에게는 메시지를 보낼 수 없습니다");
+        }
     }
 
     public boolean canAccess(Long roomId, String username) {
