@@ -535,6 +535,13 @@
       } else {
         loadRooms(); // 목록에 없는 방(방금 생긴 1:1 방 등) → 목록 새로 받기
       }
+    } else if (e.type === 'UNREAD_CHANGED') {
+      // 안 읽은 메시지가 수정·삭제됨. 받은 값이 지금 값이라 그대로 넣음 (보고 있는 방·숨긴 방은 무시)
+      const room = state.rooms.find((r) => r.id === e.roomId);
+      if (!room || room.id === state.currentRoom?.id) return;
+      room.unreadCount = e.unreadCount;
+      room.mentionCount = e.mentionCount;
+      renderRooms();
     } else if (e.type === 'ROOM_CREATED') {
       // 내가 한 일(만들기·참여, 다른 탭 포함)은 안내하지 않음
       if (addRoom(e.room) && e.actorId !== myId()) {
