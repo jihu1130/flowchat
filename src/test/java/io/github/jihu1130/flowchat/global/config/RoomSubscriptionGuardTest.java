@@ -4,6 +4,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.user.SimpSession;
@@ -51,6 +52,34 @@ class RoomSubscriptionGuardTest {
         assertThat(guard.preSend(frame(SimpMessageType.MESSAGE, "/topic/rooms/7/typing", "s1"), null)).isNull();
         assertThat(guard.preSend(frame(SimpMessageType.MESSAGE, "/topic/rooms/8", "s1"), null)).isNotNull();
         assertThat(guard.preSend(frame(SimpMessageType.MESSAGE, "/topic/rooms/7", "other"), null)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("onlyTo 헤더가 있으면 볼 수 있는 사람의 세션에만 가고, 모르는 세션에도 가지 않는다")
+    void onlyTo_dropsOthers() {
+        SimpSession session = mock(SimpSession.class);
+        when(session.getId()).thenReturn("s1");
+        SimpUser alice = mock(SimpUser.class);
+        when(alice.getName()).thenReturn("alice");
+        when(alice.getSessions()).thenReturn(Set.of(session));
+        SimpUserRegistry registry = mock(SimpUserRegistry.class);
+        when(registry.getUsers()).thenReturn(Set.of(alice));
+        @SuppressWarnings("unchecked") ObjectProvider<SimpUserRegistry> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(registry);
+        RoomSubscriptionGuard guard = new RoomSubscriptionGuard(provider);
+
+        assertThat(guard.preSend(restricted(guard.onlyTo("alice"::equals), "s1"), null)).isNotNull();
+        assertThat(guard.preSend(restricted(guard.onlyTo("alice"::equals), "s2"), null)).isNull();
+        assertThat(guard.preSend(restricted(guard.onlyTo("bob"::equals), "s1"), null)).isNull();
+    }
+
+    /** 브로커처럼 보낸 쪽 헤더를 받는 세션별 프레임에 복사 */
+    private static Message<byte[]> restricted(MessageHeaders sent, String sessionId) {
+        SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+        accessor.setDestination("/topic/rooms/7");
+        accessor.setSessionId(sessionId);
+        accessor.copyHeadersIfAbsent(sent);
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
     }
 
     @Test

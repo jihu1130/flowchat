@@ -47,7 +47,7 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
             """)
     List<ChatRoom> findAllParticipating(@Param("memberId") Long memberId);
 
-    /** 둘러보기: 내가 아직 참여하지 않은 공개 방 (이름 검색, 최신순) */
+    /** 둘러보기: 내가 아직 참여하지 않은 공개 방 (이름 검색, 최신순). 내보내진 방은 참여할 수 없으므로 빠짐 */
     @Query("""
             select r from ChatRoom r
             join fetch r.owner
@@ -55,6 +55,7 @@ public interface ChatRoomRepository extends JpaRepository<ChatRoom, Long> {
               and r.visibility = io.github.jihu1130.flowchat.domain.room.entity.ChatRoom.Visibility.PUBLIC
               and lower(r.name) like lower(concat('%', :query, '%'))
               and not exists (select 1 from RoomMember rm where rm.room = r and rm.member.id = :memberId)
+              and not exists (select 1 from RoomBan b where b.room = r and b.member.id = :memberId)
             order by r.createdAt desc, r.id desc
             """)
     List<ChatRoom> findJoinablePublic(@Param("memberId") Long memberId, @Param("query") String query, Pageable pageable);

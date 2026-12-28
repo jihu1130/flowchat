@@ -43,9 +43,23 @@ public class RoomMember {
     @Column(nullable = false)
     private boolean hidden = false;
 
+    /**
+     * 참여할 때 그 방의 마지막 메시지 id. 이 id까지의 메시지는 이 참여자에게 보이지 않음 (참여 전 대화).
+     * 0이면 처음부터 다 보임 (방을 만든 사람, 이 기능이 생기기 전의 참여자)
+     */
+    @ColumnDefault("0")
+    @Column(nullable = false, updatable = false)
+    private long historyStartId = 0;
+
+    /** 처음부터 다 볼 수 있는 참여자 */
     public RoomMember(ChatRoom room, Member member) {
+        this(room, member, 0);
+    }
+
+    public RoomMember(ChatRoom room, Member member, long historyStartId) {
         this.room = room;
         this.member = member;
+        this.historyStartId = historyStartId;
     }
 
     public void hide() {

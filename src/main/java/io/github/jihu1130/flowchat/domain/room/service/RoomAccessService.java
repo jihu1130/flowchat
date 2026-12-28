@@ -4,6 +4,7 @@ import io.github.jihu1130.flowchat.domain.block.repository.MemberBlockRepository
 import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
+import io.github.jihu1130.flowchat.domain.room.entity.RoomMember;
 import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
 import io.github.jihu1130.flowchat.domain.room.repository.RoomMemberRepository;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * 방 접근 권한 검사 한 곳에 모음.
@@ -22,7 +27,8 @@ import java.util.NoSuchElementException;
  * - 단체방: 참여자(RoomMember)만
  *   - 비공개 방에 참여하지 않았으면 "없는 방"과 같은 404 → 방이 있는지조차 알 수 없게
  *   - 공개 방에 참여하지 않았으면 403 (둘러보기에서 보이는 방이므로 "참여 후 이용" 안내)
- *   - 관리자는 공개 방을 참여하지 않고도 볼 수 있음 (신고된 메시지 삭제 등 관리용)
+ *   - 관리자는 공개 방을 참여하지 않고도 볼 수 있음 (신고된 메시지 삭제 등 관리용). 비공개였을 때의 대화는 제외
+ *   - 참여 전 대화는 보이지 않음 (historyStart)
  */
 @Service
 @RequiredArgsConstructor
@@ -96,6 +102,38 @@ public class RoomAccessService {
         if (blockRepository.existsByBlockerIdAndBlockedId(partner.getId(), me.getId())) {
             throw new SendBlockedException(roomId, "이 상대에게는 메시지를 보낼 수 없습니다");
         }
+    }
+
+    /**
+     * 이 사람에게 보이지 않는 마지막 메시지 id (이보다 큰 id만 보임, 0이면 모두 보임).
+     * 참여자: 참여할 때 정해진 값. 참여하지 않은 관리자: 방이 비공개였을 때의 대화까지. 1:1 방: 0
+     */
+    public long historyStart(ChatRoom room, Long viewerId) {
+        if (room.isDirect()) {
+            return 0;
+        }
+        return (viewerId == null ? Optional.<RoomMember>empty()
+                : roomMemberRepository.findByRoomIdAndMemberId(room.getId(), viewerId))
+                .map(RoomMember::getHistoryStartId)
+                .orElse(room.getPublicSinceMessageId());
+    }
+
+    /** 이 메시지를 볼 수 있는 아이디인지 판단하는 조건. 방에 들어올 수 있는 모두가 볼 수 있으면 empty */
+    public Optional<Predicate<String>> messageAudience(Long roomId, Long messageId) {
+        ChatRoom room = chatRoomRepository.findById(roomId).orElseThrow(() -> notFound(roomId));
+        if (room.isDirect()) {
+            return Optional.empty();
+        }
+        Set<String> cannotSee = roomMemberRepository.findHistoryStarts(roomId).stream()
+                .filter(row -> (Long) row[1] >= messageId)
+                .map(row -> (String) row[0])
+                .collect(Collectors.toSet());
+        boolean outsiders = messageId > room.getPublicSinceMessageId();
+        if (cannotSee.isEmpty() && outsiders) {
+            return Optional.empty();
+        }
+        Set<String> members = Set.copyOf(roomMemberRepository.findUsernamesByRoomId(roomId));
+        return Optional.of(u -> !cannotSee.contains(u) && (outsiders || members.contains(u)));
     }
 
     public boolean canAccess(Long roomId, String username) {

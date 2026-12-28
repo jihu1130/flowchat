@@ -19,6 +19,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -112,12 +115,25 @@ public class ReadStatusService {
         Map<Long, Long> read = new HashMap<>();
         readStatusRepository.findByRoomIdWithMember(roomId)
                 .forEach(r -> read.put(r.getMember().getId(), r.getLastReadMessageId()));
-        List<Long> participants = room.isDirect()
-                ? List.of(room.getMemberA().getId(), room.getMemberB().getId())
-                : roomMemberRepository.findByRoomIdWithMember(roomId).stream().map(rm -> rm.getMember().getId()).toList();
-        return participants.stream()
-                .map(id -> new ReadPosition(roomId, id, read.getOrDefault(id, 0L)))
+        if (room.isDirect()) {
+            return Stream.of(room.getMemberA().getId(), room.getMemberB().getId())
+                    .map(id -> new ReadPosition(roomId, id, read.getOrDefault(id, 0L)))
+                    .toList();
+        }
+        // 참여 전 메시지는 볼 수 없으므로 "안 읽은 사람"으로 세지 않게, 적어도 참여한 위치부터
+        return roomMemberRepository.findByRoomIdWithMember(roomId).stream()
+                .map(rm -> new ReadPosition(roomId, rm.getMember().getId(),
+                        Math.max(read.getOrDefault(rm.getMember().getId(), 0L), rm.getHistoryStartId())))
                 .toList();
+    }
+
+    /** 방금 들어온 사람들의 읽음 위치 → 방을 보고 있는 화면의 "안 읽은 사람 수"가 옛 메시지에서 늘지 않게 */
+    public List<ReadPosition> readPositions(Long roomId, Collection<String> usernames) {
+        Set<Long> ids = roomMemberRepository.findByRoomIdWithMember(roomId).stream()
+                .filter(rm -> usernames.contains(rm.getMember().getUsername()))
+                .map(rm -> rm.getMember().getId())
+                .collect(Collectors.toSet());
+        return readPositions(roomId).stream().filter(p -> ids.contains(p.memberId())).toList();
     }
 
     private Member findMember(String username) {

@@ -143,13 +143,15 @@ class RoomMembershipTest {
     }
 
     @Test
-    @DisplayName("안 읽은 수는 참여한 방만 센다")
+    @DisplayName("안 읽은 수는 참여한 방에서 참여한 뒤의 메시지만 센다")
     void unread_onlyJoined() {
         Long room = publicRoom("자유채팅");
         chatMessageService.send("alice", new ChatSendRequest(room, "1"));
 
         assertThat(readStatusService.unreadCounts("carol")).doesNotContainKey(room);
         chatRoomService.join(room, "carol");
+        assertThat(readStatusService.unreadCounts("carol")).doesNotContainKey(room);
+        chatMessageService.send("alice", new ChatSendRequest(room, "2"));
         assertThat(readStatusService.unreadCounts("carol")).containsEntry(room, 1L);
     }
 

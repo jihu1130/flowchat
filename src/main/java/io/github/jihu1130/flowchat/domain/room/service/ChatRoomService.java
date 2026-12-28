@@ -11,16 +11,21 @@ import io.github.jihu1130.flowchat.domain.message.dto.LastMessage;
 import io.github.jihu1130.flowchat.domain.message.service.LastMessageService;
 import io.github.jihu1130.flowchat.domain.read.repository.RoomReadStatusRepository;
 import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
+import io.github.jihu1130.flowchat.domain.member.dto.MemberSummary;
 import io.github.jihu1130.flowchat.domain.room.dto.PublicRoomResponse;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomCreateRequest;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomMemberResponse;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomResponse;
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
+import io.github.jihu1130.flowchat.domain.room.entity.RoomBan;
 import io.github.jihu1130.flowchat.domain.room.entity.RoomMember;
 import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
+import io.github.jihu1130.flowchat.domain.room.repository.RoomBanRepository;
 import io.github.jihu1130.flowchat.domain.room.repository.RoomMemberRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +70,10 @@ public class ChatRoomService {
     public record RenamedRoom(RoomResponse room, List<String> participantUsernames, Long actorId) {
     }
 
+    /** 공개 여부를 바꾼 결과. changed = false면 이미 그 상태라 알리지 않음 */
+    public record ChangedVisibility(RoomResponse room, boolean changed, List<String> participantUsernames, Long actorId) {
+    }
+
     private final ChatRoomRepository chatRoomRepository;
     private final RoomMemberRepository roomMemberRepository;
     private final ChatMessageRepository chatMessageRepository;
@@ -76,6 +85,7 @@ public class ChatRoomService {
     private final FriendService friendService;
     private final LastMessageService lastMessageService;
     private final MemberBlockRepository blockRepository;
+    private final RoomBanRepository banRepository;
 
     // ---------- 목록 ----------
 
@@ -151,8 +161,9 @@ public class ChatRoomService {
     }
 
     /**
-     * 공개 방 참여. 이미 참여했으면 그대로.
+     * 공개 방 참여 (참여 전 대화는 보이지 않음). 이미 참여했으면 그대로.
      * @throws NoSuchElementException 없는 방, 비공개 방, 1:1 방 (404 — 비공개 방은 있는지도 알리지 않음)
+     * @throws AccessDeniedException  이 방에서 내보내진 사람 (403)
      */
     @Transactional
     public MembershipChange join(Long roomId, String username) {
@@ -164,7 +175,10 @@ public class ChatRoomService {
         List<String> added = List.of();
         var existing = roomMemberRepository.findByRoomIdAndMemberId(roomId, me.getId());
         if (existing.isEmpty()) {
-            roomMemberRepository.save(new RoomMember(room, me));
+            if (banRepository.existsByRoomIdAndMemberId(roomId, me.getId())) {
+                throw new AccessDeniedException("방장이 내보낸 방에는 다시 참여할 수 없습니다");
+            }
+            roomMemberRepository.save(new RoomMember(room, me, historyStartFor(room, me)));
             added = List.of(me.getUsername());
         } else if (existing.get().unhide()) {
             added = List.of(me.getUsername()); // 숨겼던 방에 다시 참여 → 내 목록에 다시 보이게
@@ -174,7 +188,7 @@ public class ChatRoomService {
 
     /**
      * 친구 초대 (방 참여자라면 누구나, 내 친구만). 이미 참여한 사람은 건너뜀.
-     * @throws AccessDeniedException 친구가 아닌 사람이 있음 (403)
+     * @throws AccessDeniedException 친구가 아닌 사람, 또는 방장만 다시 초대할 수 있는 내보내진 사람이 있음 (403)
      */
     @Transactional
     public MembershipChange invite(Long roomId, String username, List<Long> friendIds) {
@@ -203,6 +217,29 @@ public class ChatRoomService {
         return new RenamedRoom(
                 RoomResponse.from(room, me.getId(), roomMemberRepository.countByRoomId(roomId), 0),
                 changed ? roomMemberRepository.findUsernamesByRoomId(roomId) : List.of(), me.getId());
+    }
+
+    // ---------- 공개 / 비공개 전환 ----------
+
+    /**
+     * 공개 ↔ 비공개 바꾸기. 참여자는 그대로. 비공개로 바꾸면 둘러보기에서 빠지고 초대로만 들어올 수 있음.
+     * 공개로 바꿔도 지금까지의 대화는 새 참여자와 참여하지 않은 관리자에게 보이지 않음.
+     * @throws AccessDeniedException 방장이 아님 (403)
+     */
+    @Transactional
+    public ChangedVisibility changeVisibility(Long roomId, String username, ChatRoom.Visibility visibility) {
+        Member me = findMember(username);
+        ChatRoom room = requireGroupMember(roomId, me);
+        if (!room.isOwnedBy(me)) {
+            throw new AccessDeniedException("방장만 공개 여부를 바꿀 수 있습니다");
+        }
+        boolean changed = room.getVisibility() != visibility;
+        if (changed) {
+            room.changeVisibility(visibility, chatMessageRepository.findLastId(roomId));
+        }
+        List<String> participants = roomMemberRepository.findUsernamesByRoomId(roomId);
+        return new ChangedVisibility(RoomResponse.from(room, me.getId(), participants.size(), 0), changed,
+                participants, me.getId());
     }
 
     // ---------- 방장 넘기기 ----------
@@ -251,7 +288,7 @@ public class ChatRoomService {
     }
 
     /**
-     * 방장이 참여자 내보내기.
+     * 방장이 참여자 내보내기. 방장이 풀어 줄 때까지 (비공개 방이었다가 공개로 바뀌어도) 스스로 참여할 수 없음.
      * @throws AccessDeniedException 방장이 아님 (403)
      * @throws IllegalArgumentException 나 자신 (400) — 나가려면 나가기
      */
@@ -268,9 +305,35 @@ public class ChatRoomService {
         RoomMember target = roomMemberRepository.findByRoomIdAndMemberId(roomId, memberId)
                 .orElseThrow(() -> new NoSuchElementException("이 방의 참여자가 아닙니다: " + memberId));
         String removed = target.getMember().getUsername();
-        roomMemberRepository.delete(target);
-        roomMemberRepository.flush();
+        try {
+            banRepository.save(new RoomBan(room, target.getMember())); // 비공개 방도: 나중에 공개로 바뀔 수 있음
+            roomMemberRepository.delete(target);
+            roomMemberRepository.flush();
+        } catch (DataIntegrityViolationException | OptimisticLockingFailureException e) {
+            // 거의 동시에 두 번 누름: 먼저 온 요청이 이미 내보냄
+            throw new NoSuchElementException("이 방의 참여자가 아닙니다: " + memberId);
+        }
         return changed(room, null, List.of(), removed, me.getId());
+    }
+
+    /** 내보내져 다시 참여할 수 없는 사람들 (최근 순). 방장만 */
+    public List<MemberSummary> bans(Long roomId, String username) {
+        requireOwner(roomId, username);
+        return banRepository.findByRoomIdWithMember(roomId).stream().map(b -> MemberSummary.from(b.getMember())).toList();
+    }
+
+    /** 다시 참여할 수 있게 풀기 (방에 넣지는 않음). 방장만. 막혀 있지 않은 사람이면 그대로 */
+    @Transactional
+    public void unban(Long roomId, String username, Long memberId) {
+        requireOwner(roomId, username);
+        banRepository.deleteOne(roomId, memberId);
+    }
+
+    private void requireOwner(Long roomId, String username) {
+        Member me = findMember(username);
+        if (!requireGroupMember(roomId, me).isOwnedBy(me)) {
+            throw new AccessDeniedException("방장만 할 수 있습니다");
+        }
     }
 
     // ---------- 숨기기 (X 버튼) ----------
@@ -417,7 +480,7 @@ public class ChatRoomService {
 
     // ---------- 내부 ----------
 
-    /** 방과 딸린 기록 모두 삭제 (외래키 순서: 숨김 → 멘션 → 메시지 → 읽음 → 참여자 → 방) */
+    /** 방과 딸린 기록 모두 삭제 (외래키 순서: 숨김 → 멘션 → 메시지 → 읽음 → 참여자 → 내보낸 기록 → 방) */
     private void deleteRoomData(Long roomId) {
         attachmentStorage.deleteAfterCommit(chatMessageRepository.findAttachmentNamesByRoomId(roomId));
         hiddenMessageRepository.deleteAllByRoomId(roomId);
@@ -425,6 +488,7 @@ public class ChatRoomService {
         chatMessageRepository.deleteAllByRoomId(roomId);
         readStatusRepository.deleteAllByRoomId(roomId);
         roomMemberRepository.deleteAllByRoomId(roomId);
+        banRepository.deleteAllByRoomId(roomId);
         chatRoomRepository.deleteById(roomId);
     }
 
@@ -445,13 +509,36 @@ public class ChatRoomService {
             }
             var existing = roomMemberRepository.findByRoomIdAndMemberId(room.getId(), friend.getId());
             if (existing.isEmpty()) {
-                roomMemberRepository.save(new RoomMember(room, friend));
+                liftBan(room, inviter, friend);
+                roomMemberRepository.save(new RoomMember(room, friend, historyStartFor(room, friend)));
                 added.add(friend);
             } else if (existing.get().unhide()) {
                 added.add(friend); // 이미 참여 중이지만 방을 숨겨 둔 친구 → 다시 초대받으면 목록에 다시 보이게
             }
         }
         return added;
+    }
+
+    /**
+     * 새 참여자에게 보이지 않을 마지막 메시지 id = 지금까지의 대화 전부.
+     * 공개 방에 들어오는 관리자는 참여 전에도 볼 수 있던 만큼 그대로 보임
+     */
+    private long historyStartFor(ChatRoom room, Member member) {
+        return room.isPublicGroup() && member.isAdmin()
+                ? room.getPublicSinceMessageId()
+                : chatMessageRepository.findLastId(room.getId());
+    }
+
+    /** 내보내진 사람은 방장이 초대할 때만 다시 들어올 수 있음 (비공개 방에서 내보낸 사람은 비공개인 동안 누구나). 초대하면 풀림 */
+    private void liftBan(ChatRoom room, Member inviter, Member friend) {
+        var ban = banRepository.findByRoomIdAndMemberId(room.getId(), friend.getId());
+        if (ban.isEmpty()) {
+            return;
+        }
+        if (!room.isOwnedBy(inviter) && !ban.get().anyMemberCanInvite()) {
+            throw new AccessDeniedException("내보낸 사람은 방장만 다시 초대할 수 있습니다: " + friend.getNickname());
+        }
+        banRepository.deleteOne(room.getId(), friend.getId());
     }
 
     /** 단체방이고 내가 참여자여야 함 (비공개 방이면 404, 참여 안 한 공개 방이면 403) */

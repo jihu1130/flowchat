@@ -115,15 +115,30 @@
 - **방장만** (아니면 403, 비공개 방 바깥 사람은 404). 1~30자, 1:1 방은 400
 - 참여자 모두에게 `/user/queue/rooms` 로 `ROOM_RENAMED` (이름이 그대로면 알리지 않음)
 
+### 공개 / 비공개 바꾸기
+`PUT /api/rooms/{roomId}/visibility` 요청: `{ "visibility": "PUBLIC" }` 또는 `"PRIVATE"` → `200` + 방 정보
+- **방장만** (아니면 403, 비공개 방 바깥 사람은 404). 1:1 방·잘못된 값은 400. 참여자는 그대로
+- 참여자 모두에게 `/user/queue/rooms` 로 `ROOM_VISIBILITY_CHANGED` (이미 그 상태면 알리지 않음)
+- 비공개로 바꾸면 둘러보기에서 빠지고 초대로만 들어올 수 있음. 내보낸 기록(`/bans`)은 남음
+
+### 참여 전 대화
+- 단체방에 새로 들어온 사람(참여·초대, 나갔다 다시 들어온 경우 포함)에게는 **들어온 뒤의 메시지만** 보임. 메시지 목록·검색·첨부·안 읽은 수·멘션 수·`lastMessage`·실시간 수정/삭제 알림 모두 같고, 그 전 메시지 id를 직접 쓰면 404
+- 이 기능 전부터 있던 참여자와 방을 만들 때 함께 초대된 사람은 처음부터 다 보임
+- 공개 방을 참여 없이 보는 관리자에게는 비공개였을 때의 대화가 보이지 않음
+
 ### 공개 방 둘러보기 / 참여
 - `GET /api/rooms/public?query=` → 아직 참여하지 않은 공개 방 (이름 검색, 최신순 최대 50개)
   `[{ "id": 1, "name": "자유채팅", "memberCount": 12, "ownerNickname": "지후", "createdAt": "..." }]` (메시지 내용은 없음)
-- `POST /api/rooms/{roomId}/join` → 참여 후 방 정보. 비공개 방·1:1 방은 404. 이미 참여했으면 그대로 200
+- `POST /api/rooms/{roomId}/join` → 참여 후 방 정보. 비공개 방·1:1 방은 404, 방장이 나를 내보낸 방은 403 (둘러보기에도 안 나옴). 이미 참여했으면 그대로 200
 
 ### 참여자 · 초대 · 내보내기 · 나가기 (단체방)
 - `GET /api/rooms/{roomId}/members` → `[{ "id", "username", "nickname", "profileImageUrl", "owner": true, "joinedAt" }]` (들어온 순)
 - `POST /api/rooms/{roomId}/members` 요청: `{ "friendIds": [5] }` → 참여자 누구나 **자기 친구**를 초대 (친구가 아니면 403, 이미 참여한 사람은 건너뜀)
 - `DELETE /api/rooms/{roomId}/members/{memberId}` → `204` 방장만 (아니면 403, 나 자신은 400)
+  - 내보내면 스스로 다시 참여할 수 없음 (비공개 방에서 내보낸 뒤 공개로 바꿔도 같음). 방장이 풀어 주거나 직접 초대하면 다시 들어올 수 있음. 스스로 나간 사람은 해당 없음
+  - 다른 참여자가 초대하면 403. 단, 비공개 방에서 내보낸 사람은 방이 비공개인 동안 다른 참여자도 초대할 수 있음 (초대하면 기록이 지워짐)
+- `GET /api/rooms/{roomId}/bans` → 다시 참여할 수 없는 사람들 (최근 순, 친구 목록과 같은 모양). 방장만 (아니면 403)
+- `DELETE /api/rooms/{roomId}/bans/{memberId}` → `204` 다시 참여할 수 있게 풀기 (방에 넣지는 않음). 방장만
 - `PUT /api/rooms/{roomId}/owner` 요청: `{ "memberId": 5 }` → `200` + 방 정보. 방장 넘기기: 방장만 (아니면 403), 참여자에게만 (아니면 404), 나 자신은 400. 모두에게 `MEMBERS_CHANGED`(`ownerId` = 새 방장)
 - `POST /api/rooms/{roomId}/leave` → `204`. 방장이 나가면 가장 먼저 들어온 참여자가 방장, **마지막 사람이 나가면 방 삭제**
 - 나가거나 내보내진 사람: 목록에서 방이 빠지고(`ROOM_REMOVED`), 열어 둔 화면에도 그 방 실시간 메시지가 더 가지 않음.
@@ -156,10 +171,10 @@
 `PUT /api/rooms/{roomId}/read` 요청: `{ "messageId": 42 }` → `204`
 - 이 방에서 `messageId`까지 읽었다고 저장. 읽은 위치는 앞으로만 이동 (더 작은 id를 보내도 무시)
 - 프론트는 방에 들어갈 때와, 보고 있는 방에 새 메시지가 올 때(탭이 화면에 보일 때만) 호출
-- 읽은 위치가 저장되면 그 방 구독자에게 `/topic/rooms/{roomId}/reads` 로 `{ "roomId", "memberId", "lastReadMessageId" }`
+- 읽은 위치가 저장되거나 새 참여자가 들어오면 그 방 구독자에게 `/topic/rooms/{roomId}/reads` 로 `{ "roomId", "memberId", "lastReadMessageId" }`
 
 ### 읽음 표시
-`GET /api/rooms/{roomId}/reads` → 참여자 모두의 읽은 위치 `[{ "roomId": 1, "memberId": 5, "lastReadMessageId": 42 }]` (안 읽었으면 0)
+`GET /api/rooms/{roomId}/reads` → 참여자 모두의 읽은 위치 `[{ "roomId": 1, "memberId": 5, "lastReadMessageId": 42 }]` (안 읽었으면 0, 단체방에 나중에 들어온 사람은 적어도 들어온 위치)
 - 1:1 방: 상대가 읽은 내 메시지 중 가장 최근 것 아래에 "읽음"
 - 단체방: 내 메시지마다 아직 안 읽은 사람 수 (모두 읽으면 사라짐)
 - 방에 들어갈 수 있는 사람만 (비공개·1:1 방 바깥 사람은 404)
@@ -178,7 +193,7 @@
 - 처음 방에 들어갈 때: `?size=50` → 최신 50개
 - 위로 스크롤할 때: `?before={화면의 가장 오래된 메시지 id}&size=50` → 그 이전 50개
 - 받은 개수가 `size`보다 적으면 더 이전 메시지가 없음
-- 검색 결과로 이동할 때: `?around={메시지 id}&size=50` → 그 메시지 앞뒤. 그 메시지가 안 보이는 메시지(삭제됨·나에게서 삭제·다른 방)면 404
+- 검색 결과로 이동할 때: `?around={메시지 id}&size=50` → 그 메시지 앞뒤. 그 메시지가 안 보이는 메시지(삭제됨·나에게서 삭제·참여 전·다른 방)면 404
   - 이때는 화면이 대화 중간이므로, 아래로 스크롤하면 `?after={화면의 가장 새 메시지 id}&size=50`. 받은 개수가 `size`보다 적으면 최신까지 다 온 것
 - 삭제된 메시지, 내가 "나에게서 삭제"한 메시지는 어떤 방식으로도 나오지 않음
 
@@ -301,6 +316,7 @@
   { "type": "ROOM_DELETED", "roomId": 5, "room": null }
   { "type": "ROOM_REMOVED", "roomId": 5 }                                  ← 내가 나갔거나 내보내짐
   { "type": "MEMBERS_CHANGED", "roomId": 5, "memberCount": 4, "ownerId": 3 }
+  { "type": "ROOM_VISIBILITY_CHANGED", "roomId": 5, "visibility": "PUBLIC", "actorId": 3 }   ← 방장이 공개 여부를 바꿈
   { "type": "ROOM_RENAMED", "roomId": 5, "name": "자바 스터디", "actorId": 3 }        ← 방장이 방 이름을 바꿈
   { "type": "UNREAD_CHANGED", "roomId": 5, "unreadCount": 2, "mentionCount": 0 }   ← 안 읽은 메시지가 수정·삭제됨
   { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3, "mentionedIds": [7], "lastMessage": { ...목록과 같은 모양... } }

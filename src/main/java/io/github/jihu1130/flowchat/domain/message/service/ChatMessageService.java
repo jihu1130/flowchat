@@ -12,6 +12,7 @@ import io.github.jihu1130.flowchat.domain.message.repository.HiddenMessageReposi
 import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
 import io.github.jihu1130.flowchat.domain.room.repository.ChatRoomRepository;
 import io.github.jihu1130.flowchat.domain.room.repository.RoomMemberRepository;
+import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -40,6 +41,7 @@ public class ChatMessageService {
     private final AttachmentStorage attachmentStorage;
     private final HiddenMessageRepository hiddenMessageRepository;
     private final RoomMemberRepository roomMemberRepository;
+    private final RoomAccessService roomAccessService;
 
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 100;
@@ -63,16 +65,12 @@ public class ChatMessageService {
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("size는 1~" + MAX_PAGE_SIZE + " 사이여야 합니다");
         }
-        if (!chatRoomRepository.existsById(roomId)) {
-            throw new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId);
-        }
-
-        Long viewerId = viewerUsername == null ? null
-                : memberRepository.findByUsername(viewerUsername).map(Member::getId).orElse(null);
+        Long viewerId = viewerId(viewerUsername);
+        long startId = historyStart(roomId, viewerId);
         Pageable limit = PageRequest.of(0, size);
         List<ChatMessage> page = new ArrayList<>((beforeId == null)
-                ? chatMessageRepository.findLatest(roomId, viewerId, limit)
-                : chatMessageRepository.findBefore(roomId, beforeId, viewerId, limit));
+                ? chatMessageRepository.findLatest(roomId, viewerId, startId, limit)
+                : chatMessageRepository.findBefore(roomId, beforeId, viewerId, startId, limit));
 
         // DB에서는 최신순으로 N개를 잘라 오고, 화면 표시용으로 오래된 순으로 뒤집음
         Collections.reverse(page);
@@ -86,28 +84,31 @@ public class ChatMessageService {
      * 받은 개수가 size보다 적으면 최신 메시지까지 다 온 것
      */
     public List<MessageResponse> findAfter(Long roomId, Long afterId, int size, String viewerUsername) {
-        checkPage(roomId, size);
-        return chatMessageRepository.findAfter(roomId, afterId, viewerId(viewerUsername), PageRequest.of(0, size)).stream()
+        checkPage(size);
+        Long viewerId = viewerId(viewerUsername);
+        return chatMessageRepository.findAfter(roomId, afterId, viewerId, historyStart(roomId, viewerId),
+                        PageRequest.of(0, size)).stream()
                 .map(MessageResponse::from)
                 .toList();
     }
 
     /**
      * 특정 메시지 앞뒤 (오래된 순): 그 메시지 + 이전 size/2개 + 이후 size/2개 정도.
-     * 검색 결과를 눌러 그 자리로 이동할 때. 그 메시지가 안 보이는 메시지(삭제·다른 방·나에게서 삭제)면 404
+     * 검색 결과를 눌러 그 자리로 이동할 때. 그 메시지가 안 보이는 메시지(삭제·다른 방·나에게서 삭제·참여 전)면 404
      */
     public List<MessageResponse> findAround(Long roomId, Long messageId, int size, String viewerUsername) {
-        checkPage(roomId, size);
+        checkPage(size);
         Long viewerId = viewerId(viewerUsername);
+        long startId = historyStart(roomId, viewerId);
         int half = Math.max(1, size / 2);
         // messageId 포함해서 그 이전 (최신순으로 받아 뒤집기)
         List<ChatMessage> older = new ArrayList<>(
-                chatMessageRepository.findBefore(roomId, messageId + 1, viewerId, PageRequest.of(0, half + 1)));
+                chatMessageRepository.findBefore(roomId, messageId + 1, viewerId, startId, PageRequest.of(0, half + 1)));
         if (older.isEmpty() || !older.get(0).getId().equals(messageId)) {
             throw new NoSuchElementException("메시지를 찾을 수 없습니다: " + messageId);
         }
         Collections.reverse(older);
-        List<ChatMessage> newer = chatMessageRepository.findAfter(roomId, messageId, viewerId, PageRequest.of(0, half));
+        List<ChatMessage> newer = chatMessageRepository.findAfter(roomId, messageId, viewerId, startId, PageRequest.of(0, half));
         List<ChatMessage> all = new ArrayList<>(older);
         all.addAll(newer);
         return all.stream().map(MessageResponse::from).toList();
@@ -121,7 +122,7 @@ public class ChatMessageService {
      * @throws IllegalArgumentException 빈 검색어, 100자 초과 (400)
      */
     public List<MessageResponse> search(Long roomId, String query, Long beforeId, int size, String viewerUsername) {
-        checkPage(roomId, size);
+        checkPage(size);
         String q = query == null ? "" : query.trim();
         if (q.isEmpty()) {
             throw new IllegalArgumentException("검색어를 입력하세요");
@@ -131,8 +132,9 @@ public class ChatMessageService {
         }
         // % _ 는 LIKE 와일드카드라 그대로 쓰면 "모든 메시지"가 걸리므로 글자 그대로 찾도록 이스케이프
         String pattern = "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        Long viewerId = viewerId(viewerUsername);
         return chatMessageRepository.search(roomId, pattern, beforeId == null ? Long.MAX_VALUE : beforeId,
-                        viewerId(viewerUsername), PageRequest.of(0, size)).stream()
+                        viewerId, historyStart(roomId, viewerId), PageRequest.of(0, size)).stream()
                 .map(MessageResponse::from)
                 .toList();
     }
@@ -164,13 +166,17 @@ public class ChatMessageService {
         }
     }
 
-    private void checkPage(Long roomId, int size) {
+    private void checkPage(int size) {
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("size는 1~" + MAX_PAGE_SIZE + " 사이여야 합니다");
         }
-        if (!chatRoomRepository.existsById(roomId)) {
-            throw new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId);
-        }
+    }
+
+    /** 이 사람에게 보이지 않는 마지막 메시지 id (참여 전 대화). 없는 방이면 404 */
+    private long historyStart(Long roomId, Long viewerId) {
+        ChatRoom room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new NoSuchElementException("채팅방을 찾을 수 없습니다: " + roomId));
+        return roomAccessService.historyStart(room, viewerId);
     }
 
     private Long viewerId(String viewerUsername) {
@@ -223,9 +229,9 @@ public class ChatMessageService {
         }
     }
 
-    /** 첨부 파일 내려받기용 정보. 삭제됐거나 첨부가 없으면 404 */
-    public Attachment findAttachment(Long roomId, Long messageId) {
-        ChatMessage message = findInRoom(roomId, messageId);
+    /** 첨부 파일 내려받기용 정보. 삭제됐거나, 첨부가 없거나, 참여 전 메시지면 404 */
+    public Attachment findAttachment(String username, Long roomId, Long messageId) {
+        ChatMessage message = findInRoom(viewerId(username), roomId, messageId);
         if (message.isDeleted() || !message.hasAttachment()) {
             throw new NoSuchElementException("첨부 파일이 없습니다");
         }
@@ -274,7 +280,7 @@ public class ChatMessageService {
     public void hideForMe(String username, Long roomId, Long messageId) {
         Member me = memberRepository.findByUsername(username)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
-        ChatMessage message = findInRoom(roomId, messageId);
+        ChatMessage message = findInRoom(me.getId(), roomId, messageId);
         if (!hiddenMessageRepository.existsByMemberIdAndMessageId(me.getId(), message.getId())) {
             hiddenMessageRepository.save(new HiddenMessage(me, message));
         }
@@ -283,7 +289,7 @@ public class ChatMessageService {
     private ChatMessage findDeletable(String username, Long roomId, Long messageId) {
         Member me = memberRepository.findByUsername(username)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
-        ChatMessage message = findInRoom(roomId, messageId);
+        ChatMessage message = findInRoom(me.getId(), roomId, messageId);
         boolean moderator = me.isAdmin() && !message.getRoom().isDirect();
         if (!message.isSentBy(me.getId()) && !moderator) {
             throw new AccessDeniedException("내가 보낸 메시지만 수정·삭제할 수 있습니다");
@@ -291,16 +297,18 @@ public class ChatMessageService {
         return message;
     }
 
-    private ChatMessage findInRoom(Long roomId, Long messageId) {
+    /** 이 사람에게 보이는 그 방의 메시지 (참여 전 메시지는 없는 메시지처럼) */
+    private ChatMessage findInRoom(Long viewerId, Long roomId, Long messageId) {
         return chatMessageRepository.findById(messageId)
                 .filter(m -> m.getRoom().getId().equals(roomId)) // 주소의 방과 메시지의 방이 같아야 함
+                .filter(m -> m.getId() > roomAccessService.historyStart(m.getRoom(), viewerId))
                 .orElseThrow(() -> new NoSuchElementException("메시지를 찾을 수 없습니다: " + messageId));
     }
 
     private ChatMessage findMine(String username, Long roomId, Long messageId) {
         Member me = memberRepository.findByUsername(username)
                 .orElseThrow(() -> new NoSuchElementException("회원을 찾을 수 없습니다: " + username));
-        ChatMessage message = findInRoom(roomId, messageId);
+        ChatMessage message = findInRoom(me.getId(), roomId, messageId);
         if (!message.isSentBy(me.getId())) {
             throw new AccessDeniedException("내가 보낸 메시지만 수정·삭제할 수 있습니다");
         }

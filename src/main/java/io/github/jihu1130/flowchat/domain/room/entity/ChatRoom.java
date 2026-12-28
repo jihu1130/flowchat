@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -22,6 +23,7 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "chat_room")
+@DynamicUpdate // 바뀐 칸만 저장 → 이름 바꾸기와 비공개 전환이 겹쳐도 서로 되돌리지 않게
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChatRoom {
@@ -48,6 +50,14 @@ public class ChatRoom {
     @ColumnDefault("'PUBLIC'")
     @Column(nullable = false, length = 10)
     private Visibility visibility = Visibility.PUBLIC;
+
+    /**
+     * 비공개였다가 공개로 바뀔 때의 마지막 메시지 id. 이 id까지는 참여하지 않은 관리자에게 보이지 않음
+     * (비공개일 때 나눈 대화). 처음부터 공개였으면 0
+     */
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    private long publicSinceMessageId = 0;
 
     /** 방장 (처음엔 만든 회원, 방장이 나가면 가장 먼저 들어온 참여자에게 넘어감) */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -138,6 +148,14 @@ public class ChatRoom {
 
     public void rename(String newName) {
         this.name = newName;
+    }
+
+    /** @param lastMessageId 지금 이 방의 마지막 메시지 id (공개로 바꿀 때만 씀) */
+    public void changeVisibility(Visibility newVisibility, long lastMessageId) {
+        if (visibility != Visibility.PUBLIC && newVisibility == Visibility.PUBLIC) {
+            publicSinceMessageId = lastMessageId;
+        }
+        this.visibility = newVisibility;
     }
 
     public void changeOwner(Member newOwner) {

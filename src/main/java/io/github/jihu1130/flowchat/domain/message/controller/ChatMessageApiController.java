@@ -109,8 +109,9 @@ public class ChatMessageApiController {
                                                @PathVariable("messageId") Long messageId,
                                                @RequestParam(name = "download", defaultValue = "false") boolean download,
                                                @AuthenticationPrincipal UserDetails user) {
-        roomAccessService.requireAccess(roomId, requireLogin(user));
-        Attachment attachment = chatMessageService.findAttachment(roomId, messageId);
+        String username = requireLogin(user);
+        roomAccessService.requireAccess(roomId, username);
+        Attachment attachment = chatMessageService.findAttachment(username, roomId, messageId);
         Resource file = attachmentStorage.load(attachment.getStoredName());
         if (file == null) {
             throw new NoSuchElementException("첨부 파일이 없습니다");

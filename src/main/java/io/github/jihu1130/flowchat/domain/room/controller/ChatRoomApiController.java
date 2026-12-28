@@ -1,6 +1,9 @@
 package io.github.jihu1130.flowchat.domain.room.controller;
 
+import io.github.jihu1130.flowchat.domain.member.dto.MemberSummary;
+import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
 import io.github.jihu1130.flowchat.domain.room.dto.*;
+import io.github.jihu1130.flowchat.domain.room.entity.ChatRoom;
 import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService;
 import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService.MembershipChange;
 import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
@@ -33,6 +36,7 @@ public class ChatRoomApiController {
     private final RoomAccessService roomAccessService;
     private final SimpMessagingTemplate messagingTemplate;
     private final RoomSubscriptionGuard subscriptionGuard;
+    private final ReadStatusService readStatusService;
 
     /** 내 채팅 목록 (최근 대화 순): 참여한 단체방 + 내 1:1 방, 방마다 내 안 읽은 메시지 수와 마지막 메시지 */
     @GetMapping
@@ -70,13 +74,27 @@ public class ChatRoomApiController {
         return renamed.room();
     }
 
+    /** 공개 ↔ 비공개 바꾸기 (방장만) → 참여자 모두에게 ROOM_VISIBILITY_CHANGED */
+    @PutMapping("/{roomId}/visibility")
+    public RoomResponse changeVisibility(@PathVariable("roomId") Long roomId, @Valid @RequestBody RoomVisibilityRequest request,
+                                         @AuthenticationPrincipal UserDetails user) {
+        var result = chatRoomService.changeVisibility(roomId, requireLogin(user), request.visibility());
+        if (result.changed()) {
+            if (request.visibility() == ChatRoom.Visibility.PRIVATE) {
+                subscriptionGuard.revokeOutsiders(roomId, result.participantUsernames()); // 참여 없이 보던 관리자
+            }
+            notify(result.participantUsernames(),
+                    RoomEvent.visibilityChanged(roomId, result.room().visibility(), result.actorId()));
+        }
+        return result.room();
+    }
+
     /** 공개 방 참여 → 내 목록에 추가, 기존 참여자에게 인원 변경 알림 */
     @PostMapping("/{roomId}/join")
     public RoomResponse join(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
         MembershipChange change = chatRoomService.join(roomId, requireLogin(user));
         if (!change.added().isEmpty()) {
-            notify(change.added(), RoomEvent.created(change.room(), change.actorId()));
-            notifyMembersChanged(change);
+            notifyAdded(change);
         }
         return change.room();
     }
@@ -94,10 +112,23 @@ public class ChatRoomApiController {
                                @AuthenticationPrincipal UserDetails user) {
         MembershipChange change = chatRoomService.invite(roomId, requireLogin(user), request.friendIds());
         if (!change.added().isEmpty()) {
-            notify(change.added(), RoomEvent.created(change.room(), change.actorId()));
-            notifyMembersChanged(change);
+            notifyAdded(change);
         }
         return change.room();
+    }
+
+    /** 내보내져 스스로 다시 참여할 수 없는 사람들 (방장만) */
+    @GetMapping("/{roomId}/bans")
+    public List<MemberSummary> bans(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {
+        return chatRoomService.bans(roomId, requireLogin(user));
+    }
+
+    /** 다시 참여할 수 있게 풀기 (방장만) */
+    @DeleteMapping("/{roomId}/bans/{memberId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unban(@PathVariable("roomId") Long roomId, @PathVariable("memberId") Long memberId,
+                      @AuthenticationPrincipal UserDetails user) {
+        chatRoomService.unban(roomId, requireLogin(user), memberId);
     }
 
     /** 방장이 참여자 내보내기 → 그 사람 목록에서 방이 사라지고 실시간 메시지도 끊김 */
@@ -175,6 +206,14 @@ public class ChatRoomApiController {
         if (!change.roomDeleted()) {
             notifyMembersChanged(change);
         }
+    }
+
+    /** 새로 들어온 사람: 목록에 방 추가 + 참여자들에게 인원 변경, 보고 있는 화면에 새 사람의 읽음 위치 */
+    private void notifyAdded(MembershipChange change) {
+        notify(change.added(), RoomEvent.created(change.room(), change.actorId()));
+        readStatusService.readPositions(change.roomId(), change.added()).forEach(position ->
+                messagingTemplate.convertAndSend("/topic/rooms/" + change.roomId() + "/reads", position));
+        notifyMembersChanged(change);
     }
 
     private void notifyMembersChanged(MembershipChange change) {

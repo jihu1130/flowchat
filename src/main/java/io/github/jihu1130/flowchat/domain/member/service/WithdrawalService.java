@@ -10,6 +10,7 @@ import io.github.jihu1130.flowchat.domain.member.entity.Member;
 import io.github.jihu1130.flowchat.domain.member.repository.MemberRepository;
 import io.github.jihu1130.flowchat.domain.message.repository.HiddenMessageRepository;
 import io.github.jihu1130.flowchat.domain.room.dto.RoomResponse;
+import io.github.jihu1130.flowchat.domain.room.repository.RoomBanRepository;
 import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService;
 import io.github.jihu1130.flowchat.domain.room.service.ChatRoomService.MembershipChange;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,7 @@ public class WithdrawalService {
     private final FriendshipRepository friendshipRepository;
     private final MemberBlockRepository blockRepository;
     private final HiddenMessageRepository hiddenMessageRepository;
+    private final RoomBanRepository banRepository;
     private final ChatRoomService chatRoomService;
     private final PasswordEncoder passwordEncoder;
     private final ProfileImageStorage imageStorage;
@@ -68,6 +70,7 @@ public class WithdrawalService {
         }
         blockRepository.deleteAll(blockRepository.findAllInvolving(me.getId()));
         hiddenMessageRepository.deleteAllByMemberId(me.getId());
+        banRepository.deleteAllByMemberId(me.getId());
         List<MembershipChange> left = chatRoomService.leaveAll(username);
 
         Member member = find(username); // 위의 일괄 삭제가 영속성 컨텍스트를 비우므로 다시 조회

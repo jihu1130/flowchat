@@ -5,7 +5,9 @@ import io.github.jihu1130.flowchat.domain.message.dto.MessageCreatedEvent;
 import io.github.jihu1130.flowchat.domain.message.dto.MessageResponse;
 import io.github.jihu1130.flowchat.domain.read.service.ReadStatusService;
 import io.github.jihu1130.flowchat.domain.room.controller.ChatRoomApiController;
+import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService;
 import io.github.jihu1130.flowchat.domain.room.service.RoomAccessService.RoomInfo;
+import io.github.jihu1130.flowchat.global.config.RoomSubscriptionGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
@@ -27,6 +29,8 @@ public class MessageBroadcaster {
     private final SimpMessagingTemplate messagingTemplate;
     private final ReadStatusService readStatusService;
     private final LastMessageService lastMessageService;
+    private final RoomAccessService roomAccessService;
+    private final RoomSubscriptionGuard subscriptionGuard;
 
     public void created(RoomInfo room, MessageResponse saved) {
         messagingTemplate.convertAndSend("/topic/rooms/" + saved.roomId(), saved);
@@ -36,13 +40,16 @@ public class MessageBroadcaster {
     }
 
     /**
-     * 수정·삭제 알림. 1) 그 방을 보고 있는 사람들에게 바뀐 메시지
+     * 수정·삭제 알림. 1) 그 방을 보고 있는 사람들에게 바뀐 메시지 (참여하기 전 메시지면 그 사람은 빼고)
      * 2) 아직 안 읽은 참여자 각자에게 새 안 읽은 수·멘션 수 (다른 방을 보고 있어도 목록 배지가 맞게)
      * 3) 마지막 메시지가 바뀐 참여자 각자에게 새 마지막 메시지
      */
     public void changed(RoomInfo room, MessageChangedEvent event) {
         MessageResponse message = event.message();
-        messagingTemplate.convertAndSend("/topic/rooms/" + message.roomId(), event);
+        String topic = "/topic/rooms/" + message.roomId();
+        roomAccessService.messageAudience(message.roomId(), message.id()).ifPresentOrElse(
+                canSee -> messagingTemplate.convertAndSend(topic, event, subscriptionGuard.onlyTo(canSee)),
+                () -> messagingTemplate.convertAndSend(topic, event));
         readStatusService.unreadAfterChange(message.roomId(), message.id(), message.senderId(), room.participantUsernames())
                 .forEach((username, unread) ->
                         messagingTemplate.convertAndSendToUser(username, ChatRoomApiController.USER_ROOM_QUEUE, unread));
