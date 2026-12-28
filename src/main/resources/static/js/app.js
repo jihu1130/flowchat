@@ -12,14 +12,14 @@
     roomForm: $('room-form'), roomInput: $('room-input'), roomList: $('room-list'), roomVisibility: $('room-visibility'),
     browseToggle: $('browse-toggle'), browsePanel: $('browse-panel'), browseForm: $('browse-form'),
     browseInput: $('browse-input'), browseList: $('browse-list'),
-    roomInfoBtn: $('room-info-btn'), roomMemberCount: $('room-member-count'),
+    roomInfoBtn: $('room-info-btn'),
     roomModal: $('room-modal'), roomModalTitle: $('room-modal-title'), roomModalSub: $('room-modal-sub'),
     roomModalClose: $('room-modal-close'), roomModalCount: $('room-modal-count'),
     roomMemberList: $('room-member-list'), roomInviteList: $('room-invite-list'), roomLeave: $('room-leave'),
     friendSearchForm: $('friend-search-form'), friendSearchInput: $('friend-search-input'), friendSearchResult: $('friend-search-result'),
     receivedList: $('received-list'), sentList: $('sent-list'), friendList: $('friend-list'),
     receivedCount: $('received-count'), sentCount: $('sent-count'), friendCount: $('friend-count'),
-    roomAvatar: $('room-avatar'), roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
+    roomTitle: $('room-title'), roomSubtitle: $('room-subtitle'),
     status: $('conn-status'), back: $('back'),
     messages: $('messages'), msgForm: $('message-form'), msgInput: $('message-input'),
     searchBtn: $('search-btn'), searchPanel: $('search-panel'), searchForm: $('search-form'), searchInput: $('search-input'),
@@ -78,13 +78,13 @@
 
   // 좁은 화면(휴대폰)에서는 Shift+Enter 안내가 두 줄로 넘치고 쓸 일도 없으니 짧게
   const narrow = window.matchMedia('(max-width: 720px)');
-  const setInputHint = () => { els.msgInput.placeholder = narrow.matches ? '메시지 입력' : '메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)'; };
+  const setInputHint = () => { els.msgInput.placeholder = narrow.matches ? '메시지 입력' : '메시지 입력 (Shift+Enter로 줄바꿈)'; };
   setInputHint();
   narrow.addEventListener('change', setInputHint);
 
   // ---------- 유틸 ----------
-  // 아바타 색: 소나무 초록 화면과 어울리는 차분한 색 (흰 글자가 읽히는 진하기)
-  const COLORS = ['#2f6f62', '#a86a2c', '#665a96', '#3c6a96', '#9c4d55', '#567532'];
+  // 사진이 없을 때 아바타 색 (흰 글자가 읽히는 진하기)
+  const COLORS = ['#4d6b8a', '#8a5a44', '#6b6a3a', '#6a4d72', '#3f6f66', '#7a4a55'];
   const colorOf = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
   /** 아바타 요소 채우기: 사진이 있으면 사진, 없으면 이름 첫 글자 + 색 */
@@ -397,20 +397,13 @@
   const canDeleteRoom = (room) => !isDirect(room) && myId() != null && (room.ownerId === myId() || (isAdmin() && isPublicRoom(room)));
   const roomKindText = (room) => isDirect(room) ? '1:1 채팅'
     : `${isPublicRoom(room) ? '공개' : '비공개'} · ${room.memberCount ?? 1}명`;
-  /** 공개/비공개 선 아이콘 (모양은 css의 .kind-icon) */
-  function kindIcon(room) {
-    const i = document.createElement('span');
-    i.className = `kind-icon ${isPublicRoom(room) ? 'public' : 'private'}`;
-    i.setAttribute('aria-hidden', 'true');
-    return i;
-  }
 
-  /** 브라우저 탭 제목에 전체 안 읽은 수: "(3) FlowChat" */
+  /** 브라우저 탭 제목에 전체 안 읽은 수: "(3) flowchat" */
   function updateTitle() {
     const total = state.rooms
       .filter((r) => r.id !== state.currentRoom?.id)
       .reduce((sum, r) => sum + (r.unreadCount || 0), 0);
-    document.title = total > 0 ? `(${total > 99 ? '99+' : total}) FlowChat` : 'FlowChat';
+    document.title = total > 0 ? `(${total > 99 ? '99+' : total}) flowchat` : 'flowchat';
   }
 
   function roomItem(room) {
@@ -423,12 +416,11 @@
       isDirect(room) ? avatar(roomName(room), room.partner?.profileImageUrl) : avatar(room.name, null, 'square'),
       name,
     );
-    if (!isDirect(room)) {
+    if (!isDirect(room)) li.title = roomKindText(room);
+    if (isPublicRoom(room)) {
       const kind = document.createElement('span');
-      kind.className = `room-kind ${isPublicRoom(room) ? 'public' : 'private'}`;
-      kind.setAttribute('role', 'img');
-      kind.setAttribute('aria-label', isPublicRoom(room) ? '공개 방' : '비공개 방');
-      kind.title = `${isPublicRoom(room) ? '공개' : '비공개'} · ${room.memberCount ?? 1}명`;
+      kind.className = 'room-kind';
+      kind.textContent = '공개';
       name.after(kind);
     }
 
@@ -584,22 +576,15 @@
   function setRoomHeader(room) {
     if (!room) {
       els.roomTitle.textContent = '채팅방을 선택하세요';
-      els.roomAvatar.hidden = true;
       els.roomSubtitle.hidden = true;
       els.roomInfoBtn.hidden = true;
       return;
     }
     els.roomTitle.textContent = roomName(room);
-    els.roomAvatar.hidden = false;
-    if (isDirect(room)) fillAvatar(els.roomAvatar, roomName(room), room.partner?.profileImageUrl);
-    else fillAvatar(els.roomAvatar, room.name, null);
-    els.roomAvatar.classList.toggle('square', !isDirect(room));
     const sub = isDirect(room) ? (room.partner?.statusMessage || '1:1 채팅') : roomKindText(room);
     els.roomSubtitle.textContent = sub;
-    if (!isDirect(room)) els.roomSubtitle.prepend(kindIcon(room), ' ');
     els.roomSubtitle.hidden = false;
     els.roomInfoBtn.hidden = isDirect(room);
-    els.roomMemberCount.textContent = room.memberCount ?? 1;
   }
 
   function closeRoom() {
@@ -705,7 +690,6 @@
     els.roomVisibility.value = value;
     const isPublic = value === 'PUBLIC';
     $('vis-label').textContent = isPublic ? '공개' : '비공개';
-    $('vis-icon').className = `kind-icon ${isPublic ? 'public' : 'private'}`;
     visBtn.setAttribute('aria-label', `공개 범위: ${isPublic ? '공개' : '비공개'}`);
     visOptions.forEach((o) => o.setAttribute('aria-selected', String(o.dataset.value === value)));
   }
@@ -883,7 +867,6 @@
     els.roomModalSub.textContent = isPublicRoom(room)
       ? '공개 방이에요. 둘러보기에서 누구나 참여할 수 있어요'
       : '비공개 방이에요. 초대받은 사람만 볼 수 있어요';
-    els.roomModalSub.prepend(kindIcon(room));
     $('room-delete-box').hidden = !canDeleteRoom(room);
     renameBtn.hidden = room.ownerId !== myId();
     if (renameBtn.hidden) closeRename(); // 입력하는 사이 방장이 바뀐 경우
@@ -1185,9 +1168,9 @@
     messageEl(e.id)?.classList.remove('editing');
     els.editBanner.hidden = true;
     els.msgForm.classList.remove('editing');
-    els.sendBtn.textContent = '전송';
+    els.sendBtn.textContent = '보내기';
     if (!uploading) els.attachBtn.disabled = false;
-    els.msgInput.placeholder = '메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)';
+    setInputHint();
     els.msgInput.value = e.draft;
     autoResize();
   }
@@ -1302,7 +1285,7 @@
     state.lastDate = null;
     state.lastSender = null;
     if (state.messages.length === 0) {
-      els.messages.innerHTML = '<div class="empty">첫 메시지를 보내 보세요 ✨</div>';
+      els.messages.innerHTML = '<div class="empty">아직 주고받은 메시지가 없어요</div>';
       return;
     }
     const status = document.createElement('div');

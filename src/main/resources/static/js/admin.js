@@ -44,7 +44,7 @@
   };
 
   // ---------- 공용 ----------
-  const COLORS = ['#3b5bdb', '#0ca678', '#f08c00', '#e64980', '#7048e8', '#1098ad'];
+  const COLORS = ['#4d6b8a', '#8a5a44', '#6b6a3a', '#6a4d72', '#3f6f66', '#7a4a55'] /* app.js와 같은 색 */;
   const colorOf = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 
   function avatar(name, imageUrl) {

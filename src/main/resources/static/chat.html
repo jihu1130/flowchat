@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FlowChat</title>
+  <title>flowchat</title>
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -17,7 +17,6 @@
     </form>
   </div>
 
-  <!-- 프로필 설정 -->
   <!-- 단체방 정보: 참여자, 친구 초대, 나가기 -->
   <div id="room-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="room-modal-title">
     <div class="modal-card room-card">
@@ -26,7 +25,7 @@
           <div class="room-title-row">
             <h2 id="room-modal-title"></h2>
             <!-- 방장만 -->
-            <button id="room-rename-btn" class="room-rename-btn" type="button" aria-label="방 이름 바꾸기" title="방 이름 바꾸기" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z"/></svg></button>
+            <button id="room-rename-btn" class="link" type="button" hidden>이름 바꾸기</button>
           </div>
           <form id="room-rename-form" class="room-rename-form" hidden>
             <input id="room-rename-input" maxlength="30" required autocomplete="off" aria-label="새 방 이름">
@@ -50,6 +49,7 @@
     </div>
   </div>
 
+  <!-- 프로필 설정 -->
   <div id="profile-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="profile-title">
     <div class="modal-card profile-card">
       <div class="modal-head">
@@ -74,7 +74,7 @@
         <label class="field-label" for="profile-nickname">닉네임</label>
         <input id="profile-nickname" maxlength="20" required autocomplete="off">
         <label class="field-label" for="profile-status">상태 메시지</label>
-        <input id="profile-status" maxlength="60" placeholder="예: 공부 중 📚" autocomplete="off">
+        <input id="profile-status" maxlength="60" placeholder="예: 시험 기간이라 답장이 늦어요" autocomplete="off">
         <button class="btn primary" type="submit">저장</button>
       </form>
 
@@ -95,7 +95,7 @@
   <div class="app">
     <aside class="sidebar">
       <header class="sidebar-header">
-        <h1>flowchat</h1>
+        <h1><a href="/">flowchat</a></h1>
         <a id="admin-link" class="admin-link" href="/admin" title="관리자 페이지" hidden>관리</a>
         <button id="me-btn" class="me-btn" type="button" title="프로필 설정">
           <span id="me-avatar" class="avatar sm"></span>
@@ -112,49 +112,55 @@
 
       <!-- 채팅 탭 -->
       <section id="panel-chats" class="panel">
-        <form id="room-form" class="room-form">
-          <input id="room-input" maxlength="30" placeholder="새 단체방 이름" required autocomplete="off">
-          <!-- 공개 범위: 값은 숨긴 select에 두고, 보이는 건 같은 디자인의 작은 메뉴 (기본 select 목록은 꾸밀 수 없어서) -->
-          <div class="vis-picker">
-            <select id="room-visibility" hidden>
-              <option value="PRIVATE">비공개</option>
-              <option value="PUBLIC">공개</option>
-            </select>
-            <button id="vis-btn" class="vis-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="vis-menu">
-              <span id="vis-icon" class="kind-icon private" aria-hidden="true"></span>
-              <span id="vis-label">비공개</span>
-              <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-            <ul id="vis-menu" class="vis-menu" role="listbox" aria-label="공개 범위" hidden>
-              <li role="option" data-value="PRIVATE" aria-selected="true">
-                <span class="kind-icon private" aria-hidden="true"></span>
-                <span><strong>비공개</strong><small>초대한 사람만 들어와요</small></span>
-              </li>
-              <li role="option" data-value="PUBLIC" aria-selected="false">
-                <span class="kind-icon public" aria-hidden="true"></span>
-                <span><strong>공개</strong><small>둘러보기에서 누구나 참여해요</small></span>
-              </li>
-            </ul>
-          </div>
-          <button type="submit" aria-label="단체방 만들기">+</button>
-        </form>
-        <button id="browse-toggle" class="browse-toggle" type="button" aria-expanded="false"><span class="kind-icon public" aria-hidden="true"></span>공개 방 둘러보기</button>
-        <div id="browse-panel" class="browse-panel" hidden>
-          <form id="browse-form" class="room-form">
-            <input id="browse-input" maxlength="30" placeholder="공개 방 이름 검색" autocomplete="off">
-            <button type="submit" aria-label="공개 방 검색"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg></button>
-          </form>
-          <ul id="browse-list" class="people-list browse-list"></ul>
-        </div>
         <ul id="room-list" class="room-list"></ul>
+
+        <div class="new-room">
+          <form id="room-form">
+            <label for="room-input">새 단체방</label>
+            <input id="room-input" maxlength="30" placeholder="방 이름" required autocomplete="off">
+            <div class="new-room-row">
+              <!-- 공개 범위: 값은 숨긴 select에 두고, 보이는 건 같은 디자인의 작은 메뉴 -->
+              <div class="vis-picker">
+                <select id="room-visibility" hidden>
+                  <option value="PRIVATE">비공개</option>
+                  <option value="PUBLIC">공개</option>
+                </select>
+                <button id="vis-btn" class="vis-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="vis-menu">
+                  <span id="vis-label">비공개</span>
+                  <svg class="chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <ul id="vis-menu" class="vis-menu" role="listbox" aria-label="공개 범위" hidden>
+                  <li role="option" data-value="PRIVATE" aria-selected="true">
+                    <strong>비공개</strong><small>초대한 사람만 들어와요</small>
+                  </li>
+                  <li role="option" data-value="PUBLIC" aria-selected="false">
+                    <strong>공개</strong><small>둘러보기에서 누구나 참여해요</small>
+                  </li>
+                </ul>
+              </div>
+              <button type="submit" class="btn">만들기</button>
+            </div>
+          </form>
+          <button id="browse-toggle" class="link" type="button" aria-expanded="false">공개 방 둘러보기</button>
+          <div id="browse-panel" class="browse-panel" hidden>
+            <form id="browse-form" class="find-form">
+              <input id="browse-input" maxlength="30" placeholder="공개 방 이름" aria-label="공개 방 이름" autocomplete="off">
+              <button type="submit" class="btn">찾기</button>
+            </form>
+            <ul id="browse-list" class="people-list browse-list"></ul>
+          </div>
+        </div>
       </section>
 
       <!-- 친구 탭 -->
       <section id="panel-friends" class="panel" hidden>
-        <form id="friend-search-form" class="room-form">
-          <input id="friend-search-input" maxlength="20" placeholder="친구 아이디로 검색" required autocomplete="off">
-          <button type="submit" aria-label="친구 검색"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg></button>
-        </form>
+        <div class="friend-find">
+          <label for="friend-search-input">친구 찾기</label>
+          <form id="friend-search-form" class="find-form">
+            <input id="friend-search-input" maxlength="20" placeholder="친구 아이디" required autocomplete="off">
+            <button type="submit" class="btn">찾기</button>
+          </form>
+        </div>
         <div id="friend-search-result"></div>
 
         <div class="friend-lists">
@@ -173,26 +179,16 @@
     <main class="chat">
       <header class="chat-header">
         <button id="back" class="back" aria-label="목록으로">‹</button>
-        <span id="room-avatar" class="avatar sm" hidden></span>
         <div class="room-heading">
           <h2 id="room-title">채팅방을 선택하세요</h2>
           <p id="room-subtitle" class="room-subtitle" hidden></p>
         </div>
-        <button id="search-btn" class="search-btn" type="button" hidden aria-label="이 방에서 메시지 검색" title="메시지 검색 (Ctrl+F)"
-                aria-expanded="false" aria-controls="search-panel">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg>
-        </button>
-        <button id="room-info-btn" class="room-info-btn" type="button" hidden title="참여자 · 초대 · 나가기">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.6-3.3 3.2-5.5 6.5-5.5s5.9 2.2 6.5 5.5"/><path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.4c2 .8 3.2 2.6 3.5 5.1"/></g></svg>
-          <span id="room-member-count">0</span>
-        </button>
         <div class="members">
-          <button id="members-btn" class="members-btn" type="button" hidden
-                  aria-haspopup="true" aria-expanded="false" title="참여자 온라인 상태">
-            <span class="dot"></span><span><span id="members-count">0</span>명 온라인</span>
-          </button>
+          <button id="members-btn" class="head-btn" type="button" hidden aria-haspopup="true" aria-expanded="false"><span id="members-count">0</span>명 접속 중</button>
           <ul id="members-list" class="members-list" hidden></ul>
         </div>
+        <button id="search-btn" class="head-btn" type="button" hidden title="메시지 검색 (Ctrl+F)" aria-expanded="false" aria-controls="search-panel">검색</button>
+        <button id="room-info-btn" class="head-btn" type="button" hidden title="참여자, 초대, 나가기">방 정보</button>
         <span id="conn-status" class="status off">연결 안 됨</span>
       </header>
 
@@ -204,7 +200,6 @@
         <!-- 방 안 메시지 검색: 대화 위에 뜨는 패널 -->
         <div id="search-panel" class="search-panel" role="dialog" aria-label="메시지 검색" hidden>
           <form id="search-form" class="search-form" role="search">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></g></svg>
             <input id="search-input" type="search" maxlength="100" placeholder="이 방에서 찾기 (글, 파일 이름)" autocomplete="off" aria-label="검색어">
             <button id="search-close" class="icon-btn" type="button" aria-label="검색 닫기" title="닫기 (Esc)">×</button>
           </form>
@@ -216,7 +211,6 @@
         <!-- 대화 중간을 보고 있을 때: 최신으로 돌아가기 / 그사이 온 새 메시지 수 -->
         <button id="jump-latest" class="jump-latest" type="button" hidden>
           <span id="jump-latest-text">최신 메시지로</span>
-          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5v7M2.8 6.5L6 9.7l3.2-3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
 
@@ -233,9 +227,9 @@
         <ul id="mention-list" class="mention-list" role="listbox" aria-label="멘션할 참여자" hidden></ul>
         <button id="attach-btn" class="attach-btn" type="button" aria-label="사진·파일 보내기" title="사진·파일 보내기 (10MB 이하, 붙여넣기·끌어다 놓기도 돼요)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/></svg></button>
         <input id="attach-input" type="file" hidden>
-        <textarea id="message-input" rows="1" aria-autocomplete="list" aria-controls="mention-list" placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
+        <textarea id="message-input" rows="1" aria-autocomplete="list" aria-controls="mention-list" placeholder="메시지 입력 (Shift+Enter로 줄바꿈)"></textarea>
         <span id="char-over" class="char-over" role="status" aria-live="polite" hidden></span>
-        <button id="send-btn" type="submit">전송</button>
+        <button id="send-btn" class="send-btn" type="submit">보내기</button>
       </form>
     </main>
   </div>

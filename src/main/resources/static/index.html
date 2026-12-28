@@ -3,98 +3,96 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>flowchat — 친구, 모임과 바로 이어지는 채팅</title>
-  <meta name="description" content="1:1 채팅과 단체방, 읽음 표시와 온라인 상태까지. 친구 아이디로 찾아 바로 대화를 시작하세요.">
+  <title>flowchat</title>
+  <meta name="description" content="친구 아이디로 찾아서 바로 대화하는 채팅. 1:1 채팅과 단체방이 있어요.">
   <!-- ?mock 이면 소개 없이 가짜 데이터 채팅 화면으로 (README의 /?mock 주소 유지) -->
   <script>if (new URLSearchParams(location.search).has('mock')) location.replace('/chat.html' + location.search);</script>
   <link rel="stylesheet" href="css/landing.css">
 </head>
 <body>
-  <header class="top">
-    <a class="wordmark" href="/">flowchat</a>
-    <nav class="top-actions" data-when="guest">
-      <a class="text-link" href="/login">로그인</a>
-    </nav>
-    <nav class="top-actions" data-when="member" hidden>
-      <span class="hello"><span id="me-name"></span>님</span>
-      <a class="text-link" href="/chat.html">채팅 열기</a>
-    </nav>
+  <header>
+    <div class="page">
+      <a class="logo" href="/">flowchat</a>
+      <nav data-when="guest"><a href="/login">로그인</a></nav>
+      <nav data-when="member" hidden><span class="hello"><span id="me-name"></span>님</span> <a href="/chat.html">채팅 열기</a></nav>
+    </div>
   </header>
 
-  <main>
-    <section class="hero">
-      <div class="hero-copy">
-        <h1><span>친구랑, 스터디 모임이랑</span> <span>지금 바로 이야기하세요</span></h1>
-        <p class="lede">1:1 채팅과 단체방, 누가 읽었는지와 누가 접속해 있는지까지 한 화면에서 보여요. 가입하고 친구 아이디로 찾으면 바로 대화를 시작할 수 있어요.</p>
-        <div class="cta" data-when="guest">
-          <a class="btn primary" href="/signup">가입하기</a>
-          <a class="btn ghost" href="/login">로그인</a>
+  <main class="page">
+    <section class="intro">
+      <h1>친구 아이디만 알면<br>바로 대화할 수 있어요</h1>
+      <div class="intro-side">
+        <p>가입할 때 적는 건 아이디, 닉네임, 비밀번호 세 가지예요. 전화번호는 묻지 않습니다.</p>
+        <div class="start" data-when="guest">
+          <a class="btn" href="/signup">가입하기</a>
+          <span>이미 쓰고 있다면 <a href="/login">로그인</a></span>
         </div>
-        <div class="cta" data-when="member" hidden>
-          <a class="btn primary" href="/chat.html">채팅 열기</a>
+        <div class="start" data-when="member" hidden>
+          <a class="btn" href="/chat.html">채팅 열기</a>
         </div>
       </div>
-
-      <!-- 실제 채팅 화면을 줄인 미리보기 (장식용, 화면 읽기 프로그램은 건너뜀) -->
-      <figure class="demo" aria-hidden="true">
-        <div class="demo-head">
-          <span class="demo-avatar square">스</span>
-          <div class="demo-title">
-            <strong>스프링 스터디</strong>
-            <small>비공개 · 4명</small>
-          </div>
-          <span class="demo-online"><span class="dot"></span>3명 온라인</span>
-        </div>
-        <div class="demo-body">
-          <div class="demo-date">오늘</div>
-          <div class="demo-msg theirs" data-step="1">
-            <span class="demo-avatar" style="background:#2f6f62">민</span>
-            <div><small>민수</small><p>이번 주 스터디 언제 할까요?</p></div>
-          </div>
-          <div class="demo-msg theirs follow" data-step="2">
-            <span class="demo-avatar" style="background:#665a96">서</span>
-            <div><small>서연</small><p>저는 목요일 저녁이 좋아요</p></div>
-          </div>
-          <div class="demo-msg mine" data-step="3">
-            <div><p>좋아요, 목요일 8시에 봬요</p><span class="demo-meta"><b class="demo-unread">1</b>오후 9:12</span></div>
-          </div>
-          <div class="demo-typing" data-step="4">민수님이 입력 중</div>
-        </div>
-        <div class="demo-composer"><span>메시지 입력</span><b>전송</b></div>
-      </figure>
     </section>
 
-    <section class="features" aria-labelledby="features-title">
-      <h2 id="features-title">이런 걸 할 수 있어요</h2>
-      <ul>
-        <li>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.6-3.3 3.2-5.5 6.5-5.5s5.9 2.2 6.5 5.5"/><path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.4c2 .8 3.2 2.6 3.5 5.1"/></g></svg>
-          <h3>둘이서, 여럿이서</h3>
-          <p>친구와 1:1로 이야기하거나 단체방을 만들어 초대하세요. 공개 방은 둘러보기에서 누구나 찾아 들어올 수 있어요.</p>
-        </li>
-        <li>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12.5l4.5 4.5L17 7.5"/><path d="M12.5 16l1 1L21 9.5"/></g></svg>
-          <h3>누가 읽었는지</h3>
-          <p>1:1 방에서는 상대가 읽은 메시지에 ‘읽음’이, 단체방에서는 아직 안 읽은 사람 수가 보여요.</p>
-        </li>
-        <li>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="8"/></g></svg>
-          <h3>지금 누가 있는지</h3>
-          <p>방 참여자 중 앱을 열어 둔 사람은 초록 점으로 표시돼요. 상대가 입력 중이면 그것도 보여요.</p>
-        </li>
-        <li>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/></svg>
-          <h3>사진과 파일</h3>
-          <p>끌어다 놓거나 붙여 넣으면 바로 보내져요. 보낸 메시지는 고치거나 지울 수 있어요.</p>
-        </li>
-      </ul>
+    <!-- 채팅 화면 예시. 그림이라 화면 읽기 프로그램은 건너뜀 -->
+    <div class="shot" aria-hidden="true">
+      <div class="shot-rooms">
+        <small>1:1 채팅</small>
+        <p><i style="background:#4d6b8a">민</i>민수</p>
+        <p class="unread"><i style="background:#8a5a44">서</i>서연 <b>2</b></p>
+        <small>단체 채팅</small>
+        <p class="open"><i class="group" style="background:#6b6a3a">스</i>스프링 스터디</p>
+        <p><i class="group" style="background:#6a4d72">주</i>주말 등산</p>
+      </div>
+      <div class="shot-chat">
+        <div class="shot-title"><strong>스프링 스터디</strong> 4명 중 3명 접속</div>
+        <div class="shot-talk">
+          <div class="line">
+            <i style="background:#4d6b8a">민</i>
+            <div><strong>민수</strong><p>이번 주 스터디 언제 할까요?</p></div>
+          </div>
+          <div class="line">
+            <i style="background:#8a5a44">서</i>
+            <div><strong>서연</strong><p>저는 목요일 저녁이요. 수요일은 야근이라</p></div>
+          </div>
+          <div class="line me"><span><b>1</b> 오후 9:12</span><p>그럼 목요일 8시에 봬요</p></div>
+          <small>민수님이 입력 중…</small>
+        </div>
+      </div>
+    </div>
+
+    <section class="more">
+      <div class="more-text">
+        <h2>방은 두 가지예요</h2>
+        <p>비공개 방은 초대한 친구만 들어옵니다. 스터디나 가족 방처럼 아는 사람끼리 쓸 때 만드세요.</p>
+        <p>공개 방은 ‘공개 방 둘러보기’에 이름이 올라가고, 누구나 찾아서 들어올 수 있어요.</p>
+      </div>
+      <dl>
+        <div>
+          <dt>읽음 표시</dt>
+          <dd>1:1에서는 ‘읽음’, 단체방에서는 아직 안 읽은 사람 수가 말풍선 옆에 나와요.</dd>
+        </div>
+        <div>
+          <dt>사진과 파일</dt>
+          <dd>끌어다 놓거나 붙여 넣으세요. 한 번에 10MB까지 됩니다.</dd>
+        </div>
+        <div>
+          <dt>고치고 지우기</dt>
+          <dd>잘못 보낸 메시지는 나중에 고치거나 지울 수 있어요.</dd>
+        </div>
+        <div>
+          <dt>@멘션</dt>
+          <dd>단체방에서 @를 치고 이름을 고르면 그 사람에게 따로 표시됩니다.</dd>
+        </div>
+      </dl>
     </section>
   </main>
 
-  <footer class="foot">
-    <span class="wordmark small">flowchat</span>
-    <span data-when="guest">처음이라면 <a href="/signup">가입하기</a></span>
-    <span data-when="member" hidden><a href="/chat.html">채팅으로 돌아가기</a></span>
+  <footer>
+    <div class="page">
+      flowchat
+      <span data-when="guest">· 처음이라면 <a href="/signup">가입하기</a></span>
+      <span data-when="member" hidden>· <a href="/chat.html">채팅으로 돌아가기</a></span>
+    </div>
   </footer>
 
   <script src="js/landing.js"></script>

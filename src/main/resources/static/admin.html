@@ -3,35 +3,32 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>관리자 · FlowChat</title>
+  <title>관리자 · flowchat</title>
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/admin.css">
 </head>
 <body class="admin-page">
   <header class="admin-topbar">
     <div class="admin-brand">
-      <h1>FlowChat</h1>
-      <span class="admin-badge">관리자</span>
+      <a class="logo" href="/">flowchat</a>
+      <span>관리자</span>
     </div>
     <div class="admin-topbar-right">
       <span id="admin-me" class="admin-me"></span>
-      <a class="btn-sm ghost" href="/chat.html">채팅으로</a>
+      <a href="/chat.html">채팅으로</a>
     </div>
   </header>
 
   <main class="admin-main">
-    <section aria-labelledby="stats-title">
-      <h2 id="stats-title" class="admin-section-title">한눈에 보기</h2>
-      <div id="stats" class="admin-stat-grid"></div>
-    </section>
+    <div id="stats" class="admin-stats" aria-label="전체 현황"></div>
 
-    <section class="admin-card" aria-labelledby="members-title">
+    <section aria-labelledby="members-title">
       <div class="admin-card-head">
-        <h2 id="members-title">회원 <span id="member-total" class="count"></span></h2>
+        <h1 id="members-title">회원 <span id="member-total" class="count"></span></h1>
         <form id="search-form" class="admin-search" role="search">
-          <input id="search-input" maxlength="20" placeholder="아이디 또는 닉네임 (비슷한 순으로 찾아요)" autocomplete="off">
-          <button type="submit" class="btn-sm primary">검색</button>
-          <button id="search-clear" type="button" class="btn-sm ghost" hidden>전체 보기</button>
+          <input id="search-input" maxlength="20" placeholder="아이디나 닉네임" aria-label="회원 검색" autocomplete="off">
+          <button type="submit" class="btn">찾기</button>
+          <button id="search-clear" type="button" class="link" hidden>전체 보기</button>
         </form>
       </div>
       <p id="search-hint" class="admin-hint" hidden></p>
