@@ -1062,19 +1062,28 @@
     if (state.hasMore && (!list.length || m.id < list[0].id)) return;
     if (!state.atLatest && (!list.length || m.id > list[list.length - 1].id)) return;
 
-    const stickToBottom = state.atLatest && distanceFromBottom() < 120;
-    // 화면 맨 위에 보이는 메시지를 기준으로 보던 위치 유지
-    const top = els.messages.getBoundingClientRect().top;
-    const anchor = [...els.messages.querySelectorAll('.msg')].find((el) => el.getBoundingClientRect().bottom > top);
-    const anchorTop = anchor?.getBoundingClientRect().top;
-
     const at = list.findIndex((x) => x.id > m.id);
     list.splice(at < 0 ? list.length : at, 0, m);
+    renderKeepingView();
+    updateJumpButton();
+    markCurrentRoomRead();
+  }
+
+  /**
+   * 메시지가 끼어들거나 빠진 뒤 다시 그리기: 맨 아래를 보고 있었으면 맨 아래로,
+   * 아니면 화면 맨 위에 보이던 (아직 남아 있는) 메시지를 같은 자리에 둠
+   */
+  function renderKeepingView() {
+    const stickToBottom = state.atLatest && distanceFromBottom() < 120;
+    const remaining = new Set(state.messages.map((x) => String(x.id)));
+    const top = els.messages.getBoundingClientRect().top;
+    const anchor = [...els.messages.querySelectorAll('.msg')]
+      .find((el) => remaining.has(el.dataset.id) && el.getBoundingClientRect().bottom > top);
+    const anchorTop = anchor?.getBoundingClientRect().top;
+
     renderMessages();
     if (stickToBottom) scrollToBottom();
     else if (anchor) els.messages.scrollTop += messageEl(anchor.dataset.id).getBoundingClientRect().top - anchorTop;
-    updateJumpButton();
-    markCurrentRoomRead();
   }
 
   // ---------- 메시지 수정 (인스타 DM처럼 아래 입력창에서) ----------
@@ -1204,9 +1213,7 @@
     if (i < 0) return;
     if (state.editing?.id === id) finishEdit();
     state.messages.splice(i, 1);
-    const fromBottom = els.messages.scrollHeight - els.messages.scrollTop;
-    renderMessages();
-    els.messages.scrollTop = els.messages.scrollHeight - fromBottom;
+    renderKeepingView();
   }
 
   const scrollToBottom = () => { els.messages.scrollTop = els.messages.scrollHeight; };
@@ -1754,6 +1761,13 @@
   }
 
   function renderReadMarkers() {
+    // 맨 아래를 보고 있었으면, 마지막 메시지 밑에 붙는 "읽음"까지 보이게 다시 맨 아래로
+    const atBottom = state.atLatest && distanceFromBottom() < 4;
+    drawReadMarkers();
+    if (atBottom) scrollToBottom();
+  }
+
+  function drawReadMarkers() {
     const room = state.currentRoom;
     els.messages.querySelectorAll('.read-receipt, .unread-count').forEach((e) => e.remove());
     if (!room || !state.me || state.reads.size === 0) return;
