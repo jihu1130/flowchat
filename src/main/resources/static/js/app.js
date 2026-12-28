@@ -1311,7 +1311,9 @@
     try {
       const list = await api.getMessages(room.id, { size: PAGE_SIZE });
       if (state.currentRoom !== room || seq !== state.viewSeq) return;
-      state.messages = list;
+      // 대화 중간에서 돌아오는 경우: 목록을 받는 사이에 온 메시지도 이어 붙임
+      const tail = list[list.length - 1]?.id ?? 0;
+      state.messages = [...list, ...state.bufferedNew.filter((m) => m.id > tail)];
       state.hasMore = list.length === PAGE_SIZE;
       state.atLatest = true;
       state.bufferedNew = [];
@@ -1703,9 +1705,11 @@
     if (state.editing && state.editing.roomId !== room.id) finishEdit();
     switchDraft(room.id);
     state.unsubscribe?.();
+    state.unsubscribe = null;
     resetMembers();
     state.currentRoom = room;
     state.messages = [];
+    state.bufferedNew = [];
     state.hasMore = false;
     state.loadingOlder = false;
     setRoomHeader(room);
@@ -1718,34 +1722,47 @@
     closeSearch();
     els.searchBtn.hidden = false;
     els.messages.innerHTML = '<div class="empty">불러오는 중…</div>';
-    await loadLatest(room);
-    if (state.currentRoom !== room) return; // 그새 다른 방으로 이동
 
-    if (state.socket) {
+    // 목록을 받기 전에 구독해야 그사이의 새 메시지·수정·삭제를 놓치지 않음. 목록을 그릴 때까지는 모아 둠
+    const connected = !!state.socket?.connected; // 끊겨 있으면 목록만 보여 줌 → 다시 연결되면 openRoom이 다시 불림
+    let waiting = [];
+    let unsubscribe = null;
+    if (connected) {
+      unsubscribe = state.socket.subscribe(room.id, (m) => { if (waiting) waiting.push(m); else onRoomMessage(m); });
+      state.unsubscribe = unsubscribe;
+    }
+    await loadLatest(room);
+    if (state.currentRoom !== room || state.unsubscribe !== unsubscribe) return; // 그새 다른 방으로 이동했거나 다시 열림
+    const missed = waiting;
+    waiting = null;
+    missed.forEach(onRoomMessage);
+
+    if (connected) {
       // 목록을 받기 전에 구독해야 그사이 바뀐 온라인 상태를 놓치지 않음
       state.unsubscribePresence = state.socket.subscribePresence(room.id, applyPresence);
       state.unsubscribeTyping = state.socket.subscribeTyping(room.id, applyTyping);
       state.unsubscribeReads = state.socket.subscribeReads(room.id, applyRead);
-      state.unsubscribe = state.socket.subscribe(room.id, (m) => {
-        // 수정/삭제 알림 (새 메시지에는 type이 없음)
-        if (m.type === 'MESSAGE_DELETED') {
-          if (state.editing?.id === m.message.id) showToast('수정하던 메시지가 삭제됐어요');
-          state.bufferedNew = state.bufferedNew.filter((x) => x.id !== m.message.id);
-          removeMessage(m.message.id);
-          updateJumpButton();
-          return;
-        }
-        if (m.type === 'MESSAGE_UPDATED') {
-          state.bufferedNew = state.bufferedNew.map((x) => (x.id === m.message.id ? m.message : x));
-          applyMessageChange(m.message);
-          return;
-        }
-        addLiveMessage(m);
-      });
     }
     loadReads(room);
     loadPresence(room);
     els.msgInput.focus();
+  }
+
+  /** 보고 있는 방의 실시간 알림: 새 메시지(type 없음) / 수정 / 삭제 */
+  function onRoomMessage(m) {
+    if (m.type === 'MESSAGE_DELETED') {
+      if (state.editing?.id === m.message.id) showToast('수정하던 메시지가 삭제됐어요');
+      state.bufferedNew = state.bufferedNew.filter((x) => x.id !== m.message.id);
+      removeMessage(m.message.id);
+      updateJumpButton();
+      return;
+    }
+    if (m.type === 'MESSAGE_UPDATED') {
+      state.bufferedNew = state.bufferedNew.map((x) => (x.id === m.message.id ? m.message : x));
+      applyMessageChange(m.message);
+      return;
+    }
+    addLiveMessage(m);
   }
 
   // ---------- 읽음 표시 ----------
