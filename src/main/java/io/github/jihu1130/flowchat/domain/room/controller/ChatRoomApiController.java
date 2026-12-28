@@ -60,6 +60,16 @@ public class ChatRoomApiController {
         return created.room();
     }
 
+    /** 단체방 이름 바꾸기 (방장만) → 참여자 모두의 화면에서 이름이 바로 바뀜 */
+    @PatchMapping("/{roomId}")
+    public RoomResponse rename(@PathVariable("roomId") Long roomId, @Valid @RequestBody RoomRenameRequest request,
+                               @AuthenticationPrincipal UserDetails user) {
+        var renamed = chatRoomService.rename(roomId, requireLogin(user), request.name());
+        notify(renamed.participantUsernames(),
+                RoomEvent.renamed(roomId, renamed.room().name(), renamed.actorId()));
+        return renamed.room();
+    }
+
     /** 공개 방 참여 → 내 목록에 추가, 기존 참여자에게 인원 변경 알림 */
     @PostMapping("/{roomId}/join")
     public RoomResponse join(@PathVariable("roomId") Long roomId, @AuthenticationPrincipal UserDetails user) {

@@ -88,6 +88,11 @@
 - `name` 1~30자, `visibility` 생략 시 비공개, `inviteIds`(선택): 함께 초대할 **내 친구** id (친구가 아니면 403)
 - 만든 사람이 방장이자 첫 참여자. 초대된 친구에게 `/user/queue/rooms` 로 `ROOM_CREATED`
 
+### 단체방 이름 바꾸기
+`PATCH /api/rooms/{roomId}` 요청: `{ "name": "자바 스터디" }` → `200` + 방 정보
+- **방장만** (아니면 403, 비공개 방 바깥 사람은 404). 1~30자, 1:1 방은 400
+- 참여자 모두에게 `/user/queue/rooms` 로 `ROOM_RENAMED` (이름이 그대로면 알리지 않음)
+
 ### 공개 방 둘러보기 / 참여
 - `GET /api/rooms/public?query=` → 아직 참여하지 않은 공개 방 (이름 검색, 최신순 최대 50개)
   `[{ "id": 1, "name": "자유채팅", "memberCount": 12, "ownerNickname": "지후", "createdAt": "..." }]` (메시지 내용은 없음)
@@ -272,6 +277,7 @@
   { "type": "ROOM_DELETED", "roomId": 5, "room": null }
   { "type": "ROOM_REMOVED", "roomId": 5 }                                  ← 내가 나갔거나 내보내짐
   { "type": "MEMBERS_CHANGED", "roomId": 5, "memberCount": 4, "ownerId": 3 }
+  { "type": "ROOM_RENAMED", "roomId": 5, "name": "자바 스터디", "actorId": 3 }        ← 방장이 방 이름을 바꿈
   { "type": "UNREAD_CHANGED", "roomId": 5, "unreadCount": 2, "mentionCount": 0 }   ← 안 읽은 메시지가 수정·삭제됨
   { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3, "mentionedIds": [7] }
   ```

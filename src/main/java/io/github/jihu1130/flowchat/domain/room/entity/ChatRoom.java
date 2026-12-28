@@ -136,6 +136,10 @@ public class ChatRoom {
         return owner.getId().equals(member.getId());
     }
 
+    public void rename(String newName) {
+        this.name = newName;
+    }
+
     public void changeOwner(Member newOwner) {
         this.owner = newOwner;
     }

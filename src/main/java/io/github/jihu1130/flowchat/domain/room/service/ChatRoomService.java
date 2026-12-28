@@ -58,6 +58,10 @@ public class ChatRoomService {
                                    Long actorId) {
     }
 
+    /** 이름 바꾼 결과. participantUsernames = 알릴 사람들 (이름이 그대로면 비어 있음) */
+    public record RenamedRoom(RoomResponse room, List<String> participantUsernames, Long actorId) {
+    }
+
     private final ChatRoomRepository chatRoomRepository;
     private final RoomMemberRepository roomMemberRepository;
     private final ChatMessageRepository chatMessageRepository;
@@ -161,6 +165,27 @@ public class ChatRoomService {
         ChatRoom room = requireGroupMember(roomId, me);
         List<Member> invited = addFriends(room, me, friendIds);
         return changed(room, me.getId(), invited.stream().map(Member::getUsername).toList(), null, me.getId());
+    }
+
+    // ---------- 이름 바꾸기 ----------
+
+    /**
+     * 단체방 이름 바꾸기 (앞뒤 공백 제거).
+     * @throws AccessDeniedException 방장이 아님 (403)
+     */
+    @Transactional
+    public RenamedRoom rename(Long roomId, String username, String newName) {
+        Member me = findMember(username);
+        ChatRoom room = requireGroupMember(roomId, me);
+        if (!room.isOwnedBy(me)) {
+            throw new AccessDeniedException("방장만 방 이름을 바꿀 수 있습니다");
+        }
+        String name = newName.trim();
+        boolean changed = !name.equals(room.getName());
+        room.rename(name);
+        return new RenamedRoom(
+                RoomResponse.from(room, me.getId(), roomMemberRepository.countByRoomId(roomId), 0),
+                changed ? roomMemberRepository.findUsernamesByRoomId(roomId) : List.of(), me.getId());
     }
 
     // ---------- 나가기 / 내보내기 ----------
