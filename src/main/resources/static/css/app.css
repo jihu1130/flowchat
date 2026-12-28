@@ -515,7 +515,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .composer.over-limit button[type=submit] { opacity: .55; }
 
 /* ---------- 멘션 (@아이디) ---------- */
-.mention { font-weight: 700; color: var(--pine); background: var(--pine-soft); border-radius: 6px; padding: 1px 4px; }
+.mention { display: inline-block; max-width: 100%; font-weight: 700; color: var(--pine); background: var(--pine-soft); border-radius: 6px; padding: 1px 4px; }
 .mention.me { background: var(--marigold); color: var(--text); }
 .msg.mine .mention { background: rgba(255, 255, 255, .18); color: #fff; }
 /* 나를 멘션한 메시지. 사진 메시지는 말풍선이 투명하므로 설명 글에 */
