@@ -16,7 +16,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -35,7 +34,6 @@ public class ChatMessageApiController {
 
     private final ChatMessageService chatMessageService;
     private final RoomAccessService roomAccessService;
-    private final SimpMessagingTemplate messagingTemplate;
     private final MessageBroadcaster messageBroadcaster;
     private final AttachmentStorage attachmentStorage;
 
@@ -135,9 +133,9 @@ public class ChatMessageApiController {
                                 @RequestBody MessageEditRequest request,
                                 @AuthenticationPrincipal UserDetails user) {
         String username = requireLogin(user);
-        roomAccessService.requireAccess(roomId, username);
+        var room = roomAccessService.requireAccess(roomId, username);
         MessageResponse updated = chatMessageService.edit(username, roomId, messageId, request.content());
-        messagingTemplate.convertAndSend("/topic/rooms/" + roomId, MessageChangedEvent.updated(updated));
+        messageBroadcaster.changed(room, MessageChangedEvent.updated(updated));
         return updated;
     }
 
@@ -146,9 +144,9 @@ public class ChatMessageApiController {
     public MessageResponse delete(@PathVariable("roomId") Long roomId, @PathVariable("messageId") Long messageId,
                                   @AuthenticationPrincipal UserDetails user) {
         String username = requireLogin(user);
-        roomAccessService.requireAccess(roomId, username);
+        var room = roomAccessService.requireAccess(roomId, username);
         MessageResponse deleted = chatMessageService.delete(username, roomId, messageId);
-        messagingTemplate.convertAndSend("/topic/rooms/" + roomId, MessageChangedEvent.deleted(deleted));
+        messageBroadcaster.changed(room, MessageChangedEvent.deleted(deleted));
         return deleted;
     }
 

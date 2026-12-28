@@ -12,7 +12,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import io.github.jihu1130.flowchat.domain.read.dto.ReadPosition;
+import io.github.jihu1130.flowchat.domain.read.dto.UnreadChangedEvent;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +48,37 @@ public class ReadStatusService {
             result.put((Long) row[0], (Long) row[1]);
         }
         return result;
+    }
+
+    /**
+     * 메시지가 수정·삭제된 뒤: 그 메시지를 아직 안 읽은 참여자 → 그 방의 새 안 읽은 수·멘션 수.
+     * 이미 읽은 사람과 보낸 사람은 수가 그대로라 빠짐. 참여자 수와 상관없이 쿼리 3번
+     */
+    public Map<String, UnreadChangedEvent> unreadAfterChange(Long roomId, Long messageId, Long senderId,
+                                                             Collection<String> participantUsernames) {
+        if (participantUsernames.isEmpty()) {
+            return Map.of();
+        }
+        List<String> affected = readStatusRepository.findUsernamesNotRead(roomId, messageId, senderId, participantUsernames);
+        if (affected.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Long> unread = toCounts(readStatusRepository.countUnreadByMember(roomId, affected));
+        Map<String, Long> mentions = toCounts(readStatusRepository.countUnreadMentionsByMember(roomId, affected));
+        Map<String, UnreadChangedEvent> result = new HashMap<>();
+        for (String username : affected) {
+            result.put(username, UnreadChangedEvent.of(roomId,
+                    unread.getOrDefault(username, 0L), mentions.getOrDefault(username, 0L)));
+        }
+        return result;
+    }
+
+    private static Map<String, Long> toCounts(List<Object[]> rows) {
+        Map<String, Long> counts = new HashMap<>();
+        for (Object[] row : rows) {
+            counts.put((String) row[0], (Long) row[1]);
+        }
+        return counts;
     }
 
     /**

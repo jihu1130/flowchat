@@ -271,9 +271,11 @@
   { "type": "ROOM_DELETED", "roomId": 5, "room": null }
   { "type": "ROOM_REMOVED", "roomId": 5 }                                  ← 내가 나갔거나 내보내짐
   { "type": "MEMBERS_CHANGED", "roomId": 5, "memberCount": 4, "ownerId": 3 }
+  { "type": "UNREAD_CHANGED", "roomId": 5, "unreadCount": 2, "mentionCount": 0 }   ← 안 읽은 메시지가 수정·삭제됨
   { "type": "MESSAGE_CREATED", "roomId": 5, "messageId": 42, "senderId": 3, "mentionedIds": [7] }
   ```
   `MESSAGE_CREATED`는 내용 없이 "어느 방에 누가 보냈는지"만 알려 줌 → 보고 있지 않은 방의 안 읽은 수를 1 올리는 데 사용
+  `UNREAD_CHANGED`는 메시지가 수정·삭제됐을 때 그 메시지를 **아직 안 읽은 참여자에게만** 옴. 더하고 빼는 값이 아니라 지금 값이므로 그 방의 `unreadCount`·`mentionCount`를 그대로 바꿔 넣으면 됨. 지금 보고 있는 방이거나 목록에 없는(숨긴) 방이면 무시
 - 친구 알림 (`/user/queue/friends`): `{ "type": "...", "member": { ...상대 MemberSummary... } }`
   - `REQUEST_RECEIVED` 요청을 받음 / `REQUEST_ACCEPTED` 내 요청이 수락됨(또는 서로 요청)
   - `REQUEST_REJECTED` 내 요청이 거절됨 / `REQUEST_CANCELED` 받은 요청이 취소됨 / `FRIEND_REMOVED` 친구가 나를 삭제

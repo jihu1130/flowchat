@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -57,6 +58,46 @@ public interface RoomReadStatusRepository extends JpaRepository<RoomReadStatus, 
             group by m.room.id
             """)
     List<Object[]> countUnreadMentionsByRoom(@Param("memberId") Long memberId);
+
+    /** usernames 중 이 메시지를 아직 안 읽은 사람 (보낸 사람 제외) = 메시지가 수정·삭제되면 안 읽은 수가 달라질 수 있는 사람 */
+    @Query("""
+            select me.username
+            from Member me
+            left join RoomReadStatus r on r.member = me and r.room.id = :roomId
+            where me.username in :usernames
+              and me.id <> :senderId
+              and coalesce(r.lastReadMessageId, 0) < :messageId
+            """)
+    List<String> findUsernamesNotRead(@Param("roomId") Long roomId, @Param("messageId") Long messageId,
+                                      @Param("senderId") Long senderId, @Param("usernames") Collection<String> usernames);
+
+    /** 한 방의 회원별 안 읽은 메시지 수: [username, count]. 세는 기준은 countUnreadByRoom과 같음 (0인 사람은 빠짐) */
+    @Query("""
+            select me.username, count(m)
+            from Member me
+            join ChatMessage m on m.room.id = :roomId and m.sender.id <> me.id and m.deleted = false
+            left join RoomReadStatus r on r.member = me and r.room.id = :roomId
+            where me.username in :usernames
+              and not exists (select 1 from HiddenMessage h where h.message = m and h.member = me)
+              and m.id > coalesce(r.lastReadMessageId, 0)
+            group by me.username
+            """)
+    List<Object[]> countUnreadByMember(@Param("roomId") Long roomId, @Param("usernames") Collection<String> usernames);
+
+    /** 한 방의 회원별 "나를 멘션한 안 읽은 메시지" 수: [username, count]. 세는 기준은 countUnreadMentionsByRoom과 같음 */
+    @Query("""
+            select me.username, count(m)
+            from ChatMessage m
+            join m.mentions me
+            left join RoomReadStatus r on r.member = me and r.room = m.room
+            where m.room.id = :roomId
+              and m.deleted = false
+              and me.username in :usernames
+              and not exists (select 1 from HiddenMessage h where h.message = m and h.member = me)
+              and m.id > coalesce(r.lastReadMessageId, 0)
+            group by me.username
+            """)
+    List<Object[]> countUnreadMentionsByMember(@Param("roomId") Long roomId, @Param("usernames") Collection<String> usernames);
 
     /** 방 삭제 시 그 방의 읽음 기록 삭제 */
     @Modifying(clearAutomatically = true)
