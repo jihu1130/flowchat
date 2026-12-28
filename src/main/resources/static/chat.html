@@ -88,6 +88,20 @@
         </form>
       </details>
 
+      <details id="block-box" class="password-box">
+        <summary>차단한 사람 <span id="block-count" class="muted"></span></summary>
+        <ul id="block-list" class="people-list"></ul>
+      </details>
+
+      <details id="withdraw-box" class="password-box">
+        <summary>회원 탈퇴</summary>
+        <form id="withdraw-form" class="stack">
+          <p>탈퇴하면 되돌릴 수 없어요. 프로필과 친구 목록이 지워지고 모든 단체방에서 나갑니다. 보낸 메시지는 ‘탈퇴한 회원’ 이름으로 남아요.</p>
+          <input id="withdraw-pw" type="password" placeholder="비밀번호" aria-label="비밀번호" autocomplete="current-password" required>
+          <button class="btn danger-solid" type="submit">탈퇴하기</button>
+        </form>
+      </details>
+
       <button id="logout-btn" class="btn ghost danger" type="button">로그아웃</button>
     </div>
   </div>
@@ -189,6 +203,7 @@
         </div>
         <button id="search-btn" class="head-btn" type="button" hidden title="메시지 검색 (Ctrl+F)" aria-expanded="false" aria-controls="search-panel">검색</button>
         <button id="room-info-btn" class="head-btn" type="button" hidden title="참여자, 초대, 나가기">방 정보</button>
+        <button id="block-btn" class="head-btn" type="button" hidden>차단</button>
         <span id="conn-status" class="status off">연결 안 됨</span>
       </header>
 
@@ -221,6 +236,11 @@
           <span id="edit-preview" class="edit-preview"></span>
         </div>
         <button id="edit-cancel" class="edit-cancel" type="button" aria-label="수정 취소" title="수정 취소 (Esc)">✕</button>
+      </div>
+      <!-- 1:1 방에서 보낼 수 없을 때 (내가 차단함, 상대가 탈퇴함) 입력창 대신 -->
+      <div id="send-blocked" class="send-blocked" hidden>
+        <span id="send-blocked-text"></span>
+        <button id="unblock-btn" class="link" type="button">차단 해제</button>
       </div>
       <form id="message-form" class="composer" hidden>
         <!-- @를 치면 뜨는 방 참여자 목록 -->

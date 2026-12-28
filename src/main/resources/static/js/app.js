@@ -67,6 +67,8 @@
     typers: new Map(),   // 입력 중인 다른 사람 memberId → { nickname, timer }
     typingSentAt: 0,     // 내가 마지막으로 "입력 중"을 보낸 시각 (0 = 안 보내는 중)
     friends: [],
+    blocks: [],          // 내가 차단한 회원
+    withdrawing: false,  // 탈퇴 요청을 보낸 뒤 (로그아웃 안내를 띄우지 않으려고)
     requests: { received: [], sent: [] },
   };
 
@@ -182,6 +184,8 @@
     els.profileStatus.value = me.statusMessage || '';
     els.profileImageRemove.hidden = !me.profileImageUrl;
     els.passwordForm.reset();
+    withdrawForm.reset();
+    els.profileModal.querySelectorAll('details').forEach((d) => { d.open = false; });
     els.profileModal.classList.remove('hidden');
     els.profileNickname.focus();
   }
@@ -248,12 +252,28 @@
 
   els.logoutBtn.addEventListener('click', () => api.logout());
 
+  // 회원 탈퇴
+  const withdrawForm = $('withdraw-form');
+  withdrawForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (state.withdrawing || !confirm('정말 탈퇴할까요?\n되돌릴 수 없어요.')) return;
+    state.withdrawing = true; // 응답보다 SIGNED_OUT 알림이 먼저 올 수 있음
+    try {
+      await api.withdraw($('withdraw-pw').value);
+      location.assign('/login');
+    } catch (err) {
+      state.withdrawing = false;
+      showToast(err.message || '탈퇴하지 못했어요');
+    }
+  });
+
   // ---------- 친구 ----------
   async function loadFriends() {
     if (!state.me) return;
     try {
-      const [friends, requests] = await Promise.all([api.getFriends(), api.getFriendRequests()]);
+      const [friends, requests, blocks] = await Promise.all([api.getFriends(), api.getFriendRequests(), api.getBlocks()]);
       state.friends = friends;
+      state.blocks = blocks;
       state.requests = requests;
       renderFriends();
     } catch (err) {
@@ -302,7 +322,13 @@
       button('삭제', 'btn-sm ghost', () => {
         if (confirm(`${f.nickname}님을 친구에서 삭제할까요?`)) friendAction(() => api.removeFriend(f.id), '친구를 삭제했어요');
       }),
+      button('차단', 'btn-sm ghost', () => blockMember(f)),
     ])) : [emptyRow('아직 친구가 없어요. 아이디로 검색해 친구를 추가해 보세요')]));
+
+    $('block-count').textContent = state.blocks.length || '';
+    $('block-list').replaceChildren(...(state.blocks.length ? state.blocks.map((m) => personRow({ ...m, statusMessage: null }, [
+      button('차단 해제', 'btn-sm primary', () => unblockMember(m)),
+    ])) : [emptyRow('차단한 사람이 없어요')]));
 
     els.receivedCount.textContent = received.length || '';
     els.sentCount.textContent = sent.length || '';
@@ -321,6 +347,28 @@
     } catch (err) {
       showToast(err.message || '요청을 처리하지 못했어요');
     }
+  }
+
+  // ---------- 차단 ----------
+  function blockMember(member) {
+    if (!confirm(`${member.nickname}님을 차단할까요?\n친구에서 빠지고 1:1 채팅을 서로 보낼 수 없어요. 상대에게는 알리지 않아요.`)) return;
+    friendAction(async () => {
+      await api.blockMember(member.id);
+      applyBlocked(member.id, true);
+    }, `${member.nickname}님을 차단했어요`);
+  }
+  function unblockMember(member) {
+    friendAction(async () => {
+      await api.unblockMember(member.id);
+      applyBlocked(member.id, false);
+    }, '차단을 풀었어요');
+  }
+  /** 차단·해제를 그 사람과의 1:1 방에 반영 (탈퇴한 상대의 방은 그대로) */
+  function applyBlocked(memberId, blocked) {
+    for (const room of new Set([...state.rooms, state.currentRoom])) {
+      if (room?.partner?.id === memberId && room.sendDisabled !== 'WITHDRAWN') room.sendDisabled = blocked ? 'BLOCKED_BY_ME' : null;
+    }
+    updateSendable();
   }
 
   /** 아이디 검색: 비슷한 순으로 여러 명 (abc → abcd, abd → abcd 도 뒤쪽에) */
@@ -344,6 +392,7 @@
           FRIEND: [button('채팅', 'btn-sm primary', () => startDirect(m))],
           SENT: [button('요청 취소', 'btn-sm ghost', () => friendAction(() => api.declineFriendRequest(r.requestId), '요청을 취소했어요'))],
           RECEIVED: [button('수락', 'btn-sm primary', () => friendAction(() => api.acceptFriendRequest(r.requestId), `${m.nickname}님과 친구가 됐어요`))],
+          BLOCKED: [button('차단 해제', 'btn-sm ghost', () => unblockMember(m))],
           NONE: [button('친구 요청', 'btn-sm primary', () => friendAction(() => api.sendFriendRequest(m.username), '친구 요청을 보냈어요'))],
         }[r.relation];
         // 검색 결과에서는 상태 메시지 대신 아이디를 보여 줘야 어떤 아이디가 걸렸는지 알 수 있음
@@ -371,6 +420,7 @@
       REQUEST_ACCEPTED: `${name}님과 친구가 됐어요`,
     }[e.type];
     if (text) showToast(text);
+    if (e.type === 'BLOCKED' || e.type === 'UNBLOCKED') applyBlocked(e.member.id, e.type === 'BLOCKED');
     loadFriends();
     // 검색 결과 카드의 버튼(요청 취소/수락 등)도 최신 관계로
     if (els.friendSearchResult.childElementCount && els.friendSearchInput.value.trim()) searchMember(els.friendSearchInput.value.trim());
@@ -380,7 +430,7 @@
   async function startDirect(friend) {
     try {
       const room = await api.openDirect(friend.id);
-      addRoom(room);
+      if (addRoom(room)) loadRooms(); // 숨겼던 방이면 마지막 메시지는 목록으로 받아야 함
       switchTab('chats');
       openRoom(state.rooms.find((r) => r.id === room.id));
     } catch (err) {
@@ -406,23 +456,64 @@
     document.title = total > 0 ? `(${total > 99 ? '99+' : total}) flowchat` : 'flowchat';
   }
 
+  /** 방의 최근 대화 시각: 마지막 메시지, 없으면 만든 시각 */
+  const roomActivity = (room) => room.lastMessage?.sentAt || room.createdAt || '';
+  function sortRooms() {
+    const later = (a, b) => (a < b ? 1 : a > b ? -1 : 0);
+    state.rooms.sort((a, b) => later(roomActivity(a), roomActivity(b)) || later(a.lastMessage?.id ?? 0, b.lastMessage?.id ?? 0));
+  }
+
+  function previewText(room) {
+    const m = room.lastMessage;
+    if (!m) return '';
+    const text = m.preview || { IMAGE: '사진', FILE: '파일' }[m.attachmentType] || '';
+    if (m.senderId === myId()) return `나: ${text}`;
+    return isDirect(room) ? text : `${m.sender}: ${text}`;
+  }
+
+  /** 목록의 시각: 오늘은 시간, 올해는 날짜, 그 전은 연도까지 */
+  function fmtRoomTime(iso) {
+    const d = new Date(iso);
+    const today = new Date();
+    if (d.toDateString() === today.toDateString()) return fmtTime(iso);
+    return d.toLocaleDateString('ko-KR', d.getFullYear() === today.getFullYear()
+      ? { month: 'long', day: 'numeric' } : { year: 'numeric', month: 'numeric', day: 'numeric' });
+  }
+
   function roomItem(room) {
     const li = document.createElement('li');
     li.classList.toggle('active', state.currentRoom?.id === room.id);
     const name = document.createElement('span');
     name.className = 'room-name';
     name.textContent = roomName(room);
-    li.append(
-      isDirect(room) ? avatar(roomName(room), room.partner?.profileImageUrl) : avatar(room.name, null, 'square'),
-      name,
-    );
+    const top = document.createElement('div');
+    top.className = 'room-top';
+    top.append(name);
+    const text = document.createElement('div');
+    text.className = 'room-text';
+    text.append(top);
+    li.append(isDirect(room) ? avatar(roomName(room), room.partner?.profileImageUrl) : avatar(room.name, null, 'square'), text);
     if (!isDirect(room)) li.title = roomKindText(room);
     if (isPublicRoom(room)) {
       const kind = document.createElement('span');
       kind.className = 'room-kind';
       kind.textContent = '공개';
-      name.after(kind);
+      top.append(kind);
     }
+    if (room.lastMessage) {
+      const time = document.createElement('span');
+      time.className = 'room-time';
+      time.textContent = fmtRoomTime(room.lastMessage.sentAt);
+      top.append(time);
+    }
+
+    // 둘째 줄: 마지막 메시지 + 안 읽은 수
+    const bottom = document.createElement('div');
+    bottom.className = 'room-bottom';
+    const preview = document.createElement('span');
+    preview.className = 'room-preview';
+    preview.textContent = previewText(room);
+    bottom.append(preview);
 
     // 안 읽은 메시지 수 (지금 보고 있는 방은 표시 안 함)
     const unread = state.currentRoom?.id === room.id ? 0 : (room.unreadCount || 0);
@@ -433,16 +524,17 @@
       at.title = `나를 멘션한 메시지 ${room.mentionCount}개`;
       at.setAttribute('role', 'img');
       at.setAttribute('aria-label', at.title);
-      li.append(at);
+      bottom.append(at);
     }
     if (unread > 0) {
       const badge = document.createElement('span');
       badge.className = 'unread-badge';
       badge.textContent = unread > 99 ? '99+' : String(unread);
       badge.setAttribute('aria-label', `안 읽은 메시지 ${unread}개`);
-      li.append(badge);
+      bottom.append(badge);
       li.classList.add('has-unread');
     }
+    if (room.lastMessage || unread > 0) text.append(bottom);
 
     // X = 내 목록에서만 숨기기 (1:1 방·단체방 모두, 다른 사람에게는 변화 없음)
     const hide = button('×', 'room-delete', (e) => { e.stopPropagation(); hideRoom(room); });
@@ -516,6 +608,12 @@
   /** 방 목록 알림 처리 (/topic/rooms: 공개 방, /user/queue/rooms: 내 1:1 방) */
   function onRoomListEvent(e) {
     if (e.type === 'MESSAGE_CREATED') {
+      const listed = state.rooms.find((r) => r.id === e.roomId);
+      if (listed && e.lastMessage && e.lastMessage.id >= (listed.lastMessage?.id ?? 0)) {
+        listed.lastMessage = e.lastMessage;
+        sortRooms();
+        renderRooms();
+      }
       // 보고 있는 방은 방 메시지 구독에서 읽음 처리, 내가 보낸 건 세지 않음
       if (e.roomId === state.currentRoom?.id || e.senderId === myId()) return;
       const room = state.rooms.find((r) => r.id === e.roomId);
@@ -529,6 +627,19 @@
       } else {
         loadRooms(); // 목록에 없는 방(방금 생긴 1:1 방 등) → 목록 새로 받기
       }
+    } else if (e.type === 'LAST_MESSAGE_CHANGED') {
+      const room = state.rooms.find((r) => r.id === e.roomId);
+      if (!room) return;
+      room.lastMessage = e.lastMessage;
+      sortRooms();
+      renderRooms();
+    } else if (e.type === 'PARTNER_WITHDRAWN') {
+      for (const room of [state.rooms.find((r) => r.id === e.roomId), state.currentRoom]) {
+        if (room?.id === e.roomId) { room.partner = e.room.partner; room.sendDisabled = e.room.sendDisabled; }
+      }
+      renderRooms();
+      if (state.currentRoom?.id === e.roomId) setRoomHeader(state.currentRoom);
+      updateSendable();
     } else if (e.type === 'UNREAD_CHANGED') {
       // 안 읽은 메시지가 수정·삭제됨. 받은 값이 지금 값이라 그대로 넣음 (보고 있는 방·숨긴 방은 무시)
       const room = state.rooms.find((r) => r.id === e.roomId);
@@ -538,8 +649,9 @@
       renderRooms();
     } else if (e.type === 'ROOM_CREATED') {
       // 내가 한 일(만들기·참여, 다른 탭 포함)은 안내하지 않음
-      if (addRoom(e.room) && e.actorId !== myId()) {
-        showToast(isDirect(e.room) ? `${roomName(e.room)}님이 1:1 채팅을 시작했어요` : `'${e.room.name}' 방에 초대됐어요`);
+      if (addRoom(e.room)) {
+        if (e.actorId !== myId()) showToast(isDirect(e.room) ? `${roomName(e.room)}님이 1:1 채팅을 시작했어요` : `'${e.room.name}' 방에 초대됐어요`);
+        loadRooms(); // 알림에 담긴 방에는 마지막 메시지가 없음
       }
     } else if (e.type === 'ROOM_REMOVED') {
       // 내가 나갔거나(다른 탭 포함) 방장이 내보냄
@@ -553,7 +665,7 @@
       room.ownerId = e.ownerId;
       if (state.currentRoom?.id === room.id) { state.currentRoom = room; setRoomHeader(room); }
       renderRooms();
-      if (roomModalRoom?.id === room.id) loadRoomModal();
+      if (roomModalRoom?.id === room.id) { roomModalRoom = room; loadRoomModal(); } // 목록을 새로 받았으면 다른 객체일 수 있음
       if (state.currentRoom?.id === room.id) { loadReads(room); loadPresence(room); }
     } else if (e.type === 'ROOM_RENAMED') {
       applyRoomName(e.roomId, e.name);
@@ -587,6 +699,23 @@
     els.roomInfoBtn.hidden = isDirect(room);
   }
 
+  /** 보고 있는 1:1 방에서 보낼 수 없으면 입력창 대신 이유를 보여 줌 */
+  function updateSendable() {
+    const room = state.currentRoom;
+    const reason = room && isDirect(room) ? room.sendDisabled : null;
+    if (reason && state.editing) finishEdit();
+    if (reason) stopMyTyping();
+    const wasHidden = els.msgForm.hidden;
+    els.msgForm.hidden = !room || !!reason;
+    if (wasHidden && !els.msgForm.hidden) autoResize(); // 숨어 있는 동안에는 높이를 잴 수 없음
+    $('send-blocked').hidden = !reason;
+    $('send-blocked-text').textContent = reason === 'WITHDRAWN' ? '탈퇴한 회원입니다' : '차단한 사람이에요. 메시지를 보낼 수 없어요';
+    $('unblock-btn').hidden = reason !== 'BLOCKED_BY_ME';
+    $('block-btn').hidden = !room || !isDirect(room) || !room.partner || !!reason;
+  }
+  $('block-btn').addEventListener('click', () => blockMember(state.currentRoom.partner));
+  $('unblock-btn').addEventListener('click', () => unblockMember(state.currentRoom.partner));
+
   function closeRoom() {
     if (roomModalRoom) closeRoomModal();
     finishEdit();
@@ -604,7 +733,7 @@
     els.searchBtn.hidden = true;
     els.jumpLatest.hidden = true;
     setRoomHeader(null);
-    els.msgForm.hidden = true;
+    updateSendable();
     els.messages.innerHTML = '<div class="empty">왼쪽에서 채팅방을 고르거나, 친구 탭에서 1:1 채팅을 시작해 보세요.</div>';
     els.app.classList.remove('in-room');
   }
@@ -655,7 +784,14 @@
       state.rooms = await api.getRooms();
       // 보고 있는 방은 읽은 것으로 표시 (서버 반영이 늦어도 배지가 뜨지 않게)
       const current = state.rooms.find((r) => r.id === state.currentRoom?.id);
-      if (current) { current.unreadCount = 0; current.mentionCount = 0; }
+      if (current) {
+        current.unreadCount = 0;
+        current.mentionCount = 0;
+        // 끊긴 동안 차단·탈퇴가 있었을 수 있음
+        state.currentRoom.partner = current.partner;
+        state.currentRoom.sendDisabled = current.sendDisabled;
+        updateSendable();
+      }
       renderRooms();
     } catch (err) {
       console.error(err);
@@ -772,7 +908,7 @@
   async function joinPublicRoom(r) {
     try {
       const room = await api.joinRoom(r.id);
-      addRoom(room);
+      if (addRoom(room)) loadRooms(); // 응답에는 마지막 메시지가 없음
       showToast(`'${room.name}' 방에 참여했어요`);
       loadBrowse();
       openRoom(state.rooms.find((x) => x.id === room.id));
@@ -879,7 +1015,7 @@
         const actions = [];
         if (m.owner) actions.push(Object.assign(document.createElement('span'), { className: 'tag', textContent: '방장' }));
         if (m.id === myId()) actions.push(Object.assign(document.createElement('span'), { className: 'tag', textContent: '나' }));
-        else if (iAmOwner) actions.push(button('내보내기', 'btn-sm ghost', () => kickFromRoom(room, m)));
+        else if (iAmOwner) actions.push(button('방장 넘기기', 'btn-sm ghost', () => handOverRoom(room, m)), button('내보내기', 'btn-sm ghost', () => kickFromRoom(room, m)));
         return personRow({ ...m, statusMessage: null }, actions);
       }));
       // 초대할 수 있는 친구 = 아직 참여하지 않은 내 친구
@@ -903,6 +1039,20 @@
       loadRoomModal();
     } catch (err) {
       showToast(err.message || '초대하지 못했어요');
+    }
+  }
+
+  async function handOverRoom(room, member) {
+    if (!confirm(`${member.nickname}님에게 방장을 넘길까요?\n나는 일반 참여자가 되고, 다시 받으려면 새 방장이 넘겨줘야 해요.`)) return;
+    try {
+      const updated = await api.changeOwner(room.id, member.id);
+      for (const r of [room, state.rooms.find((x) => x.id === room.id), state.currentRoom]) {
+        if (r?.id === room.id) r.ownerId = updated.ownerId;
+      }
+      showToast(`${member.nickname}님이 방장이 됐어요`);
+      loadRoomModal();
+    } catch (err) {
+      showToast(err.message || '방장을 넘기지 못했어요');
     }
   }
 
@@ -1144,6 +1294,7 @@
   // ---------- 메시지 수정 (인스타 DM처럼 아래 입력창에서) ----------
   /** 수정 시작: 입력창에 원래 내용을 넣고, 쓰던 글은 보관 → 끝나면 되돌려 줌 */
   function startEdit(m) {
+    if (els.msgForm.hidden) { showToast('이 방에서는 메시지를 수정할 수 없어요'); return; }
     if (state.editing) finishEdit();
     state.editing = { id: m.id, roomId: m.roomId, original: m.content, draft: els.msgInput.value };
     stopMyTyping();
@@ -1758,7 +1909,7 @@
     state.hasMore = false;
     state.loadingOlder = false;
     setRoomHeader(room);
-    els.msgForm.hidden = false;
+    updateSendable();
     els.app.classList.add('in-room');
     const listed = state.rooms.find((r) => r.id === room.id);
     if (listed) { listed.unreadCount = 0; listed.mentionCount = 0; } // 들어왔으니 배지 제거
@@ -2085,6 +2236,7 @@
   async function sendFiles(files) {
     const room = state.currentRoom;
     if (!room || !files.length) return;
+    if (els.msgForm.hidden) { showToast('이 방에서는 파일을 보낼 수 없어요'); return; }
     if (state.editing) { showToast('수정을 마친 뒤에 파일을 보내 주세요'); return; }
     if (!state.me) { showToast('로그인해야 파일을 보낼 수 있어요'); return; }
     if (!checkLength()) return; // 입력창 글은 첫 파일의 설명으로 붙으므로 같은 제한
@@ -2186,7 +2338,7 @@
   // ---------- 계정 알림 ----------
   /** 관리자가 나를 정지하거나 권한을 바꾸면 서버가 세션을 끊고 알려줌 → 로그인 화면으로 */
   function onAccountEvent(e) {
-    if (e.type !== 'SIGNED_OUT') return;
+    if (e.type !== 'SIGNED_OUT' || state.withdrawing) return; // 탈퇴는 이 화면이 직접 로그인 화면으로 보냄
     alert(e.reason || '로그아웃되었습니다');
     location.assign('/login?expired');
   }
@@ -2207,6 +2359,7 @@
             subscriptions.push(state.socket.subscribeMyRooms(onRoomListEvent));
             subscriptions.push(state.socket.subscribeFriends(onFriendEvent));
             subscriptions.push(state.socket.subscribeAccount(onAccountEvent));
+            subscriptions.push(state.socket.subscribeErrors((e) => { if (e.type === 'SEND_FAILED') showToast(e.message); }));
           }
           if (connectedOnce) { loadRooms(); loadFriends(); } // 끊긴 동안 놓친 변경 반영
           connectedOnce = true;

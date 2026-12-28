@@ -14,7 +14,8 @@
   <main>
     <h1>로그인</h1>
 
-    <p class="alert error" th:if="${param.error}">아이디 또는 비밀번호가 맞지 않아요. 다시 확인해 주세요.</p>
+    <p class="alert error" th:if="${param.locked}">여러 번 틀려서 잠시 막혔습니다. 5분 뒤에 다시 시도해 주세요.</p>
+    <p class="alert error" th:if="${param.error != null and param.locked == null}">아이디 또는 비밀번호가 맞지 않아요. 다시 확인해 주세요.</p>
     <p class="alert error" th:if="${param.suspended}">관리자가 정지한 계정이라 로그인할 수 없어요.</p>
     <p class="alert" th:if="${param.expired}">로그인이 만료됐어요. 다시 로그인해 주세요.</p>
     <p class="alert" th:if="${param.logout}">로그아웃했어요.</p>

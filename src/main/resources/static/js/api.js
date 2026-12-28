@@ -43,6 +43,8 @@
       return handle(res, 'POST', '/api/me/profile-image');
     },
     removeProfileImage: () => request('DELETE', '/api/me/profile-image'),
+    /** 회원 탈퇴 (되돌릴 수 없음). 비밀번호가 틀리면 400 */
+    withdraw: (password) => request('POST', '/api/me/withdraw', { password }),
     logout: () => fetch('/logout', { method: 'POST' }).then(() => location.assign('/login?logout')),
 
     // ----- 관리자 -----
@@ -60,6 +62,10 @@
     acceptFriendRequest: (requestId) => request('POST', `/api/friends/requests/${requestId}/accept`),
     declineFriendRequest: (requestId) => request('DELETE', `/api/friends/requests/${requestId}`),
     removeFriend: (friendId) => request('DELETE', `/api/friends/${friendId}`),
+    /** 내가 차단한 회원 (최근 순, 친구 목록과 같은 모양) */
+    getBlocks: () => request('GET', '/api/blocks'),
+    blockMember: (memberId) => request('POST', '/api/blocks', { memberId }),
+    unblockMember: (memberId) => request('DELETE', `/api/blocks/${memberId}`),
 
     // ----- 채팅방 -----
     getRooms: () => request('GET', '/api/rooms'),
@@ -71,6 +77,8 @@
     leaveRoom: (roomId) => request('POST', `/api/rooms/${roomId}/leave`),
     /** 단체방 이름 바꾸기 (방장만, 1~30자) */
     renameRoom: (roomId, name) => request('PATCH', `/api/rooms/${roomId}`, { name }),
+    /** 방장 넘기기 (방장만, 참여자에게만) */
+    changeOwner: (roomId, memberId) => request('PUT', `/api/rooms/${roomId}/owner`, { memberId }),
     /** 참여자 [{ id, username, nickname, profileImageUrl, owner, joinedAt }] */
     getRoomMembers: (roomId) => request('GET', `/api/rooms/${roomId}/members`),
     inviteToRoom: (roomId, friendIds) => request('POST', `/api/rooms/${roomId}/members`, { friendIds }),
@@ -145,6 +153,8 @@
         subscribeFriends: (onEvent) => sub('/user/queue/friends', onEvent),
         /** 나에게만: 계정 알림 (정지/권한 변경으로 로그아웃됨) */
         subscribeAccount: (onEvent) => sub('/user/queue/account', onEvent),
+        /** 이 화면에만: 보낸 1:1 메시지가 저장되지 않음 { type: 'SEND_FAILED', roomId, message } */
+        subscribeErrors: (onEvent) => sub('/user/queue/errors', onEvent),
         /** 방 접속자 변경 알림 (JOIN / LEAVE + 전체 목록) */
         subscribePresence: (roomId, onPresence) => sub(`/topic/rooms/${roomId}/presence`, onPresence),
         /** 방에서 누가 입력 중인지 */
@@ -178,6 +188,7 @@
   const db = {
     me: { id: MOCK_ME, username: 'mockme', nickname: '나', statusMessage: '목업 모드', profileImageUrl: null },
     friends: [7],
+    blocks: [],
     received: [{ requestId: 31, member: people[8], createdAt: now() }],
     sent: [],
     rooms: [
@@ -230,6 +241,14 @@
     return delay(m);
   }
 
+  /** 서버의 LastMessage처럼: 삭제되지 않은 마지막 메시지 */
+  function mockLastMessage(roomId) {
+    const m = db.messages.filter((x) => x.roomId === roomId && !x.deleted).pop();
+    return m ? { id: m.id, senderId: m.senderId, sender: m.sender, preview: (m.content || '').replace(/\s+/g, ' ').slice(0, 100), attachmentType: m.attachment?.type ?? null, sentAt: m.sentAt } : null;
+  }
+  const mockSendDisabled = (memberId, reason) => db.rooms
+    .filter((r) => r.partner?.id === memberId).forEach((r) => { r.sendDisabled = reason; });
+
   const mock = {
     getMe: () => delay(db.me),
     updateProfile: (nickname, statusMessage) => {
@@ -243,6 +262,7 @@
       return delay(db.me);
     },
     removeProfileImage: () => { db.me.profileImageUrl = null; return delay(db.me); },
+    withdraw: () => fail('목업에서는 지원하지 않아요', 400),
     logout: () => location.reload(),
 
     searchMember: (query) => {
@@ -252,7 +272,7 @@
         if (p.id === db.me.id) return { member: p, relation: 'ME', requestId: null };
         const rec = db.received.find((r) => r.member.id === p.id);
         const sent = db.sent.find((r) => r.member.id === p.id);
-        const relation = db.friends.includes(p.id) ? 'FRIEND' : rec ? 'RECEIVED' : sent ? 'SENT' : 'NONE';
+        const relation = db.blocks.includes(p.id) ? 'BLOCKED' : db.friends.includes(p.id) ? 'FRIEND' : rec ? 'RECEIVED' : sent ? 'SENT' : 'NONE';
         return { member: p, relation, requestId: rec?.requestId ?? sent?.requestId ?? null };
       }));
     },
@@ -277,7 +297,20 @@
     },
     removeFriend: (friendId) => { db.friends = db.friends.filter((id) => id !== friendId); return delay(null); },
 
-    getRooms: () => delay(db.rooms),
+    getBlocks: () => delay(db.blocks.map((id) => people[id])),
+    blockMember: (memberId) => {
+      db.friends = db.friends.filter((id) => id !== memberId);
+      db.blocks = [memberId, ...db.blocks.filter((id) => id !== memberId)];
+      mockSendDisabled(memberId, 'BLOCKED_BY_ME');
+      return delay(null);
+    },
+    unblockMember: (memberId) => {
+      db.blocks = db.blocks.filter((id) => id !== memberId);
+      mockSendDisabled(memberId, null);
+      return delay(null);
+    },
+
+    getRooms: () => delay(db.rooms.map((r) => ({ ...r, lastMessage: mockLastMessage(r.id) }))),
     createRoom: (name, visibility = 'PRIVATE') => {
       const room = { id: ++seq, name, type: 'GROUP', visibility, ownerId: MOCK_ME, partner: null, memberCount: 1, createdAt: now(), unreadCount: 0 };
       db.rooms.unshift(room);
@@ -293,6 +326,7 @@
       room.name = name;
       return delay(room);
     },
+    changeOwner: () => fail('목업에서는 지원하지 않아요', 400),
     getRoomMembers: () => delay([{ id: MOCK_ME, username: db.me.username, nickname: db.me.nickname, profileImageUrl: null, owner: true }]),
     inviteToRoom: (roomId) => delay(db.rooms.find((r) => r.id === roomId)),
     kickMember: () => delay(null),
@@ -381,9 +415,13 @@
           (listeners[roomId] ||= new Set()).add(onMessage);
           return () => listeners[roomId].delete(onMessage);
         },
-        subscribeMyRooms: () => () => {},
+        subscribeMyRooms(onEvent) {
+          roomListListeners.add(onEvent);
+          return () => roomListListeners.delete(onEvent);
+        },
         subscribeFriends: () => () => {},
         subscribeAccount: () => () => {},
+        subscribeErrors: () => () => {},
         subscribePresence: () => () => {}, // mock: 온라인 상태 변화 없음
         subscribeTyping: () => () => {}, // mock: 입력 중 알림 없음
         subscribeReads: () => () => {},
@@ -395,7 +433,12 @@
             mentions: mockMentions(message.content, MOCK_ME),
           };
           db.messages.push(saved);
-          setTimeout(() => (listeners[message.roomId] || []).forEach((fn) => fn(structuredClone(saved))), 200);
+          setTimeout(() => {
+            (listeners[message.roomId] || []).forEach((fn) => fn(structuredClone(saved)));
+            roomListListeners.forEach((fn) => fn({
+              type: 'MESSAGE_CREATED', roomId: saved.roomId, messageId: saved.id, senderId: MOCK_ME, mentionedIds: [], lastMessage: mockLastMessage(saved.roomId),
+            }));
+          }, 200);
         },
         connected: true,
       };
