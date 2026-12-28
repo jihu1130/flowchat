@@ -69,6 +69,8 @@
     browseRooms: (query) => request('GET', `/api/rooms/public${query ? `?query=${encodeURIComponent(query)}` : ''}`),
     joinRoom: (roomId) => request('POST', `/api/rooms/${roomId}/join`),
     leaveRoom: (roomId) => request('POST', `/api/rooms/${roomId}/leave`),
+    /** 단체방 이름 바꾸기 (방장만, 1~30자) */
+    renameRoom: (roomId, name) => request('PATCH', `/api/rooms/${roomId}`, { name }),
     /** 참여자 [{ id, username, nickname, profileImageUrl, owner, joinedAt }] */
     getRoomMembers: (roomId) => request('GET', `/api/rooms/${roomId}/members`),
     inviteToRoom: (roomId, friendIds) => request('POST', `/api/rooms/${roomId}/members`, { friendIds }),
@@ -285,6 +287,12 @@
     browseRooms: () => delay([]),
     joinRoom: (roomId) => fail('목업에서는 지원하지 않아요', 400),
     leaveRoom: (roomId) => { db.rooms = db.rooms.filter((r) => r.id !== roomId); return delay(null); },
+    renameRoom: (roomId, name) => {
+      const room = db.rooms.find((r) => r.id === roomId);
+      if (room.ownerId !== MOCK_ME) return fail('방장만 이름을 바꿀 수 있습니다', 403);
+      room.name = name;
+      return delay(room);
+    },
     getRoomMembers: () => delay([{ id: MOCK_ME, username: db.me.username, nickname: db.me.nickname, profileImageUrl: null, owner: true }]),
     inviteToRoom: (roomId) => delay(db.rooms.find((r) => r.id === roomId)),
     kickMember: () => delay(null),

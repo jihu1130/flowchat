@@ -503,6 +503,17 @@ input, textarea, select { font: inherit; color: inherit; }
 .room-list li.active .room-kind { opacity: .8; }
 .room-card { width: min(400px, 92vw); max-height: 88vh; overflow-y: auto; }
 .room-card .section-title { margin: 6px 0 0; }
+.room-title-row { display: flex; align-items: center; gap: 4px; }
+.room-title-row h2 { min-width: 0; overflow-wrap: anywhere; }
+.room-rename-btn {
+  flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; cursor: pointer;
+  display: grid; place-items: center; background: none; color: var(--muted);
+}
+.room-rename-btn:hover { background: var(--mist); color: var(--text); }
+.room-rename-form { display: flex; align-items: center; gap: 6px; }
+.room-rename-form input { flex: 1; min-width: 0; padding: 7px 11px; }
+.room-rename-form button { flex-shrink: 0; }
+.room-title-row[hidden], .room-rename-btn[hidden], .room-rename-form[hidden] { display: none; }
 .room-modal-sub { font-size: 12px !important; margin-top: 2px !important; display: flex; align-items: center; gap: 6px; }
 .room-card .people-list { max-height: 220px; overflow-y: auto; }
 

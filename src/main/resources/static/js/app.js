@@ -563,6 +563,8 @@
       renderRooms();
       if (roomModalRoom?.id === room.id) loadRoomModal();
       if (state.currentRoom?.id === room.id) { loadReads(room); loadPresence(room); }
+    } else if (e.type === 'ROOM_RENAMED') {
+      applyRoomName(e.roomId, e.name);
     } else if (e.type === 'ROOM_DELETED') {
       const room = state.rooms.find((r) => r.id === e.roomId);
       const wasHere = state.currentRoom?.id === e.roomId;
@@ -806,6 +808,7 @@
     loadRoomModal();
   }
   function closeRoomModal() {
+    closeRename();
     roomModalRoom = null;
     els.roomModal.classList.add('hidden');
   }
@@ -814,6 +817,63 @@
   els.roomModal.addEventListener('click', (e) => { if (e.target === els.roomModal) closeRoomModal(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !els.roomModal.classList.contains('hidden')) closeRoomModal();
+  });
+
+  // 방 이름 바꾸기 (방장만): 제목 옆 연필 → 그 자리에서 입력
+  const renameForm = $('room-rename-form');
+  const renameInput = $('room-rename-input');
+  const renameBtn = $('room-rename-btn');
+
+  function openRename() {
+    if (!roomModalRoom) return;
+    renameInput.value = roomModalRoom.name;
+    renameForm.hidden = false;
+    renameBtn.parentElement.hidden = true;
+    renameInput.focus();
+    renameInput.select();
+  }
+  function closeRename() {
+    renameForm.hidden = true;
+    renameBtn.parentElement.hidden = false;
+  }
+
+  /** 바뀐 방 이름을 목록·보고 있는 방 제목·열려 있는 방 정보 창에 반영 (목록에 없는 숨긴 방이면 무시) */
+  function applyRoomName(roomId, name) {
+    const listed = state.rooms.find((r) => r.id === roomId);
+    if (!listed) return;
+    // 목록을 새로 받으면 보고 있는 방과 목록의 방이 다른 객체일 수 있어 모두 바꿈
+    for (const room of [listed, state.currentRoom, roomModalRoom]) {
+      if (room?.id === roomId) room.name = name;
+    }
+    renderRooms();
+    if (state.currentRoom?.id === roomId) setRoomHeader(state.currentRoom);
+    if (roomModalRoom?.id === roomId) els.roomModalTitle.textContent = name;
+  }
+
+  renameBtn.addEventListener('click', openRename);
+  $('room-rename-cancel').addEventListener('click', () => { closeRename(); renameBtn.focus(); });
+  renameForm.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeRename(); renameBtn.focus(); } // 창은 닫지 않고 입력만 취소
+  });
+  renameForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const room = roomModalRoom;
+    const name = renameInput.value.trim();
+    if (!room) return;
+    if (!name) { showToast('방 이름을 입력해 주세요'); return; }
+    if (name === room.name) { closeRename(); return; }
+    const save = renameForm.querySelector('[type=submit]');
+    save.disabled = true;
+    try {
+      const updated = await api.renameRoom(room.id, name);
+      applyRoomName(room.id, updated.name); // 응답의 unreadCount는 항상 0이라 이름만 씀
+      if (roomModalRoom === room) closeRename();
+      showToast('방 이름을 바꿨어요');
+    } catch (err) {
+      showToast(err.message || '방 이름을 바꾸지 못했어요');
+    } finally {
+      save.disabled = false;
+    }
   });
 
   async function loadRoomModal() {
@@ -825,6 +885,8 @@
       : '비공개 방이에요. 초대받은 사람만 볼 수 있어요';
     els.roomModalSub.prepend(kindIcon(room));
     $('room-delete-box').hidden = !canDeleteRoom(room);
+    renameBtn.hidden = room.ownerId !== myId();
+    if (renameBtn.hidden) closeRename(); // 입력하는 사이 방장이 바뀐 경우
     try {
       const members = await api.getRoomMembers(room.id);
       if (roomModalRoom !== room) return;
